@@ -4,9 +4,20 @@ export function formatMonthValue(date) {
 }
 
 export function buildMonthOptions() {
-  const currentMonth = formatMonthValue(new Date());
-  return Array.from(new Set([currentMonth, "2026-08", "2026-09"])).map((value) => ({
-    value,
-    label: value === currentMonth ? `${value} · este mes` : value,
-  }));
+  const currentDate = new Date();
+  const currentMonth = formatMonthValue(currentDate);
+  const startDate = new Date(2026, 7, 1);
+  const endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+  const firstMonth = startDate > endDate ? endDate : startDate;
+  const options = [];
+
+  for (const date = new Date(firstMonth); date <= endDate; date.setMonth(date.getMonth() + 1)) {
+    const value = formatMonthValue(date);
+    options.push({
+      value,
+      label: value === currentMonth ? `${value} · este mes` : value,
+    });
+  }
+
+  return options;
 }
