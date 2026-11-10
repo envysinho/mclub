@@ -90,7 +90,11 @@ public class ClientService {
                         client.getId(),
                         List.of(MembershipStatus.ACTIVE, MembershipStatus.PENDING))
                 .orElse(null);
-        return ClientResponse.from(client, activeMembership);
+        ClientMembership lastExpiredMembership = activeMembership != null ? null
+                : clientMembershipRepository
+                        .findFirstByClientIdAndStatusOrderByEndDateDesc(client.getId(), MembershipStatus.EXPIRED)
+                        .orElse(null);
+        return ClientResponse.from(client, activeMembership, lastExpiredMembership);
     }
 
     private void applyFields(

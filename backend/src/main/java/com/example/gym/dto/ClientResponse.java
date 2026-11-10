@@ -14,10 +14,14 @@ public record ClientResponse(
         String documentId,
         boolean active,
         ActiveMembershipResponse activeMembership,
+        Instant lastExpiredEndDate,
         String createdByName,
         Instant createdAt) {
 
-    public static ClientResponse from(Client client, ClientMembership activeMembership) {
+    public static ClientResponse from(
+            Client client,
+            ClientMembership activeMembership,
+            ClientMembership lastExpiredMembership) {
         ActiveMembershipResponse membershipResponse = activeMembership == null ? null
                 : new ActiveMembershipResponse(
                         activeMembership.getId(),
@@ -38,6 +42,8 @@ public record ClientResponse(
                 client.getDocumentId(),
                 client.isActive(),
                 membershipResponse,
+                lastExpiredMembership == null ? null
+                        : lastExpiredMembership.getEndDate().atTime(23, 59).atZone(ZoneId.systemDefault()).toInstant(),
                 client.getCreatedBy() == null ? null : client.getCreatedBy().getName(),
                 client.getCreatedAt());
     }

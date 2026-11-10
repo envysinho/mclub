@@ -164,6 +164,15 @@ function preventInvalidIntegerPaste(event) {
   }
 }
 
+function formatExpiredDate(dateValue) {
+  const date = new Date(dateValue);
+  const options = { day: "numeric", month: "short" };
+  if (date.getFullYear() !== new Date().getFullYear()) {
+    options.year = "numeric";
+  }
+  return new Intl.DateTimeFormat("es-PE", options).format(date).replace(/\./g, "");
+}
+
 function formatDateInput(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -855,7 +864,10 @@ function Clients({ module = "clients", searchQuery = "" }) {
         {client.activeMembership.planName} · vence {formatDate(client.activeMembership.endDate)}
       </span>
     ) : (
-      <span className="text-sm text-muted-foreground">Sin membresía</span>
+      <span className="text-sm text-muted-foreground">
+        Sin membresía
+        {client.lastExpiredEndDate ? ` · venció ${formatExpiredDate(client.lastExpiredEndDate)}` : ""}
+      </span>
     );
 
   const renderClientStatusSwitch = (client) => {
