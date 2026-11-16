@@ -5,6 +5,7 @@ import {
   logout as logoutRequest,
   saveSession,
 } from "@/lib/auth";
+import { resetUiMode } from "@/ui-mode";
 
 const AuthContext = createContext(null);
 
@@ -19,6 +20,8 @@ function AuthProvider({ children }) {
     setError(null);
     try {
       const session = await loginRequest(credentials);
+      // Every entry starts on the classic interface and shows the "try the new one" prompt.
+      resetUiMode();
       setUser(session.user);
       setImpersonator(null);
       return session;
@@ -31,6 +34,7 @@ function AuthProvider({ children }) {
 
   const logout = () => {
     logoutRequest();
+    resetUiMode();
     setUser(null);
     setImpersonator(null);
     setError(null);
