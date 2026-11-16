@@ -4,9 +4,130 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>M Club Gym</title>
+    <!--
+      Boot loader styles. Kept here (not in Tailwind) because the loader is shown before
+      either interface's stylesheet exists: while the bundle downloads and while an
+      interface chunk loads (see src/Root.jsx → LoadingScreen, which reuses these classes).
+    -->
+    <style>
+      .boot-loader {
+        --boot-bg: #f4f4f3;
+        --boot-fg: #1b1c1e;
+        --boot-muted: #8a8f96;
+        --boot-track: #e2e2df;
+        --boot-fill: #5d7286;
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: var(--boot-bg);
+        color: var(--boot-fg);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .boot-loader[data-theme="dark"] {
+        --boot-bg: #111214;
+        --boot-fg: #ececed;
+        --boot-muted: #9a9ca2;
+        --boot-track: #2a2c30;
+        --boot-fill: #93a7bb;
+      }
+      .boot-lift {
+        position: relative;
+        width: 96px;
+        height: 72px;
+      }
+      .boot-dumbbell {
+        position: absolute;
+        left: 0;
+        top: 10px;
+        width: 96px;
+        height: 36px;
+        color: var(--boot-fg);
+        animation: boot-rep 1.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+      }
+      .boot-shadow {
+        position: absolute;
+        left: 50%;
+        bottom: 2px;
+        width: 64px;
+        height: 8px;
+        margin-left: -32px;
+        border-radius: 50%;
+        background: var(--boot-fg);
+        opacity: 0.12;
+        animation: boot-shadow 1.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+      }
+      .boot-brand {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--boot-muted);
+      }
+      .boot-bar {
+        width: min(220px, 60vw);
+        height: 6px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--boot-track);
+      }
+      .boot-bar-fill {
+        height: 100%;
+        width: 40%;
+        border-radius: 999px;
+        background: var(--boot-fill);
+        animation: boot-progress 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+      }
+      @keyframes boot-rep {
+        0%, 100% { transform: translateY(16px) rotate(0deg); }
+        45% { transform: translateY(-6px) rotate(-3deg); }
+        60% { transform: translateY(-6px) rotate(2deg); }
+      }
+      @keyframes boot-shadow {
+        0%, 100% { transform: scaleX(1); opacity: 0.16; }
+        45%, 60% { transform: scaleX(0.6); opacity: 0.07; }
+      }
+      @keyframes boot-progress {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(250%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-dumbbell, .boot-shadow, .boot-bar-fill { animation: none; }
+        .boot-dumbbell { transform: translateY(8px); }
+        .boot-bar-fill { width: 60%; }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-loader" role="status" aria-label="Cargando">
+        <div class="boot-lift" aria-hidden="true">
+          <svg class="boot-dumbbell" viewBox="0 0 96 36" fill="currentColor">
+            <rect x="4" y="9" width="7" height="18" rx="2.5" />
+            <rect x="12" y="3" width="9" height="30" rx="3" />
+            <rect x="21" y="15" width="54" height="6" rx="3" />
+            <rect x="75" y="3" width="9" height="30" rx="3" />
+            <rect x="85" y="9" width="7" height="18" rx="2.5" />
+          </svg>
+          <div class="boot-shadow"></div>
+        </div>
+        <div class="boot-brand">M Club Gym</div>
+        <div class="boot-bar"><div class="boot-bar-fill"></div></div>
+      </div>
+    </div>
+    <script>
+      // Match the loader to the saved theme before anything else renders.
+      try {
+        if (localStorage.getItem("gym-theme") === "dark") {
+          document.querySelector(".boot-loader").setAttribute("data-theme", "dark");
+        }
+      } catch (error) {
+        // Storage unavailable: keep the light loader.
+      }
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

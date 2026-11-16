@@ -6,15 +6,33 @@ const ClassicApp = lazy(() => import("@/classic/index.jsx"));
 const NextApp = lazy(() => import("@/next/index.jsx"));
 const Login = lazy(() => import("@/next/login.jsx"));
 
-// Neutral, style-independent loader (no stylesheet may be loaded yet).
+function readTheme() {
+  try {
+    return localStorage.getItem("gym-theme") === "dark" ? "dark" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Loader shown while an interface chunk downloads or while switching interfaces.
+// Its styles live in index.html (`.boot-*`) so it works before any interface stylesheet loads.
 function LoadingScreen() {
   return (
-    <div
-      role="status"
-      aria-label="Cargando"
-      style={{ minHeight: "100svh", display: "grid", placeItems: "center", fontFamily: "system-ui, sans-serif", color: "#8a8f96" }}
-    >
-      Cargando…
+    <div className="boot-loader" data-theme={readTheme()} role="status" aria-label="Cargando">
+      <div className="boot-lift" aria-hidden="true">
+        <svg className="boot-dumbbell" viewBox="0 0 96 36" fill="currentColor">
+          <rect x="4" y="9" width="7" height="18" rx="2.5" />
+          <rect x="12" y="3" width="9" height="30" rx="3" />
+          <rect x="21" y="15" width="54" height="6" rx="3" />
+          <rect x="75" y="3" width="9" height="30" rx="3" />
+          <rect x="85" y="9" width="7" height="18" rx="2.5" />
+        </svg>
+        <div className="boot-shadow" />
+      </div>
+      <div className="boot-brand">M Club Gym</div>
+      <div className="boot-bar">
+        <div className="boot-bar-fill" />
+      </div>
     </div>
   );
 }
@@ -36,7 +54,7 @@ function Root() {
   }, [needsReload]);
 
   if (needsReload) {
-    return null;
+    return <LoadingScreen />;
   }
   mountedStyles = target;
 
