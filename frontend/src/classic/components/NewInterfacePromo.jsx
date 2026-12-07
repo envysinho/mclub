@@ -1,16 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, X } from "lucide-react";
-import InterfacePreview from "@/classic/components/InterfacePreview";
+import { Wrench, X } from "lucide-react";
 import { Button } from "@/classic/components/ui/button";
-import { hasSeenUiPromo, markUiPromoSeen, switchUiMode, UI_MODES } from "@/ui-mode";
 
-/** "Prueba la nueva interfaz" prompt, shown once per session when entering the classic UI. */
+const NOTICE_KEY = "maintenance-notice-seen-2026-12-08";
+
+function hasSeenNotice() {
+  try {
+    return sessionStorage.getItem(NOTICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Maintenance notice shown once per session when entering the app. */
 function NewInterfacePromo() {
-  const [open, setOpen] = useState(() => !hasSeenUiPromo());
+  const [open, setOpen] = useState(() => !hasSeenNotice());
   const dialogRef = useRef(null);
 
   const dismiss = () => {
-    markUiPromoSeen();
+    try {
+      sessionStorage.setItem(NOTICE_KEY, "1");
+    } catch {
+      /* ignore */
+    }
     setOpen(false);
   };
 
@@ -38,7 +50,7 @@ function NewInterfacePromo() {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="new-ui-promo-title"
+        aria-labelledby="maintenance-notice-title"
         className="relative w-full max-w-md rounded-t-2xl border bg-card p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl sm:rounded-2xl sm:pb-5"
       >
         <button
@@ -50,26 +62,22 @@ function NewInterfacePromo() {
           <X className="size-4" />
         </button>
 
-        <InterfacePreview variant="next" />
-
-        <div className="mt-4 flex items-center gap-2">
-          <Sparkles className="size-5 text-primary" />
-          <h2 id="new-ui-promo-title" className="text-lg font-semibold">
-            Prueba la nueva interfaz
+        <div className="flex items-center gap-2">
+          <Wrench className="size-5 text-primary" />
+          <h2 id="maintenance-notice-title" className="text-lg font-semibold">
+            Mantenimiento programado
           </h2>
         </div>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Un diseño más limpio y moderno, con las mismas funciones de siempre. Puedes volver a la
-          clásica cuando quieras.
+        <p className="mt-2 text-sm text-muted-foreground">
+          La página va a cambiar. Estará en mantenimiento por actualizaciones desde la{" "}
+          <strong className="text-foreground">1:00 a. m.</strong> hasta las{" "}
+          <strong className="text-foreground">5:00 a. m.</strong> (hora de Perú) de mañana.
+          Durante ese tiempo puede que no esté disponible. ¡Gracias por tu paciencia!
         </p>
 
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={dismiss}>
-            Ahora no
-          </Button>
-          <Button data-autofocus onClick={() => switchUiMode(UI_MODES.next)}>
-            <Sparkles />
-            Probarla
+        <div className="mt-5 flex justify-end">
+          <Button data-autofocus onClick={dismiss}>
+            Entendido
           </Button>
         </div>
       </div>
