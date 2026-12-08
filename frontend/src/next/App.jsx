@@ -246,7 +246,7 @@ function AppContent() {
       case "reports":
         return user?.role === "SUDO" || user?.role === "ADMIN" ? <Reports /> : <Dashboard onNavigate={setCurrentPage} />;
       case "users":
-        return user?.role === "SUDO" || user?.role === "ADMIN" ? <Users canSeePresence={support.agent} /> : <Dashboard onNavigate={setCurrentPage} />;
+        return user?.role === "SUDO" || user?.role === "ADMIN" ? <Users canSeePresence={support.agent} canImpersonate={support.agent} /> : <Dashboard onNavigate={setCurrentPage} />;
       case "profile":
         return <Profile isDark={isDark} onToggleTheme={toggleTheme} />;
       case "dashboard":

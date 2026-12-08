@@ -121,7 +121,7 @@ function UserAvatar({ user, className, online = false }) {
   );
 }
 
-function Users({ canSeePresence = false }) {
+function Users({ canSeePresence = false, canImpersonate = false }) {
   const { beginImpersonation, logout, user: currentUser, updateCurrentUser } = useAuth();
   const [users, setUsers] = useState([]);
   // Only the support account gets this: { [userId]: { active, lastSeenAt } }, refreshed every few seconds.
@@ -172,7 +172,8 @@ function Users({ canSeePresence = false }) {
   const canCreateUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canDeleteUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canEditUser = (user) => canManageAllUsers || currentUser?.id === user.id;
-  const canImpersonateUser = (user) => canManageAllUsers && currentUser?.id !== user.id && user.enabled;
+  // Only the owner's account (the support account) can enter as someone; the server enforces it too.
+  const canImpersonateUser = (user) => canImpersonate && canManageAllUsers && currentUser?.id !== user.id && user.enabled;
 
   const handleUnauthorized = useCallback(() => {
     logout();

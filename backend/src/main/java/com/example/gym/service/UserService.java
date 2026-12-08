@@ -154,8 +154,9 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public User impersonate(Long id, User actor) {
-        if (actor.getRole() != Role.SUDO) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo SUDO puede entrar como otro usuario");
+        // Only the owner's account (the support account) may act as someone else; no other sudo.
+        if (actor.getRole() != Role.SUDO || !actor.getUsername().equalsIgnoreCase(supportUsername)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo la cuenta principal puede entrar como otro usuario");
         }
 
         User user = userRepository.findById(id)
