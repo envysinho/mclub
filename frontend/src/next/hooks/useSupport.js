@@ -9,12 +9,12 @@ const POLL_MS = 20_000;
  * account, whose count covers every conversation. Polls while the page is visible;
  * `onIncrease(result)` fires when the number goes up (never on the first load).
  */
-export function useSupportUnread({ enabled, onIncrease }) {
+export function useSupportUnread({ enabled, userKey, onIncrease }) {
   const { logout } = useAuth();
   // `logout` is a new function on every render of the auth context: keep it out of the deps.
   const logoutRef = useRef(logout);
   logoutRef.current = logout;
-  const [state, setState] = useState({ agent: false, unread: 0 });
+  const [state, setState] = useState({ agent: false, unread: 0, proxy: false });
   const previousRef = useRef(null);
   const onIncreaseRef = useRef(onIncrease);
   onIncreaseRef.current = onIncrease;
@@ -26,7 +26,7 @@ export function useSupportUnread({ enabled, onIncrease }) {
       const previous = previousRef.current;
       previousRef.current = result.unread;
       if (previous !== null && result.unread > previous) onIncreaseRef.current?.(result);
-      setState({ agent: result.agent, unread: result.unread });
+      setState({ agent: result.agent, unread: result.unread, proxy: Boolean(result.proxy) });
     } catch {
       // Keep the last known value; the next tick tries again.
     }
@@ -35,9 +35,12 @@ export function useSupportUnread({ enabled, onIncrease }) {
   useEffect(() => {
     if (!enabled) {
       previousRef.current = null;
-      setState({ agent: false, unread: 0 });
+      setState({ agent: false, unread: 0, proxy: false });
       return undefined;
     }
+    // A different person (e.g. "Entrar como") starts from a clean count: no false "new message".
+    previousRef.current = null;
+    setState({ agent: false, unread: 0, proxy: false });
     refresh();
     const timer = setInterval(refresh, POLL_MS);
     document.addEventListener("visibilitychange", refresh);
@@ -45,7 +48,7 @@ export function useSupportUnread({ enabled, onIncrease }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [enabled, refresh]);
+  }, [enabled, userKey, refresh]);
 
   return { ...state, refresh };
 }

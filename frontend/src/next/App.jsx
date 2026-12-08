@@ -121,13 +121,20 @@ function AppContent() {
   const [supportOpen, setSupportOpen] = useState(false);
   const supportOpenRef = useRef(false);
   supportOpenRef.current = supportOpen;
-  const supportEnabled = isAuthenticated && !isAccessUser && !isImpersonating;
+  const isImpersonatingRef = useRef(false);
+  isImpersonatingRef.current = isImpersonating;
+  const supportPossible = isAuthenticated && !isAccessUser;
   const support = useSupportUnread({
-    enabled: supportEnabled,
+    enabled: supportPossible,
+    userKey: user?.id,
     onIncrease: ({ agent }) => {
-      if (!supportOpenRef.current) showToast(agent ? "Nuevo mensaje de tu equipo" : "Soporte te respondió");
+      if (supportOpenRef.current || isImpersonatingRef.current) return;
+      showToast(agent ? "Nuevo mensaje de tu equipo" : "Soporte te respondió");
     },
   });
+  // While acting as someone else ("Entrar como") the chat works as that person, but only for the
+  // support account (the server says so with `proxy`); for any other sudo it stays hidden.
+  const supportEnabled = supportPossible && (!isImpersonating || support.proxy);
 
   useEffect(() => {
     const normalizedSearch = normalizeSearch(activeSearchQuery.trim());
@@ -327,7 +334,12 @@ function AppContent() {
         />
         <SideRail currentPage={currentPage} onNavigate={setCurrentPage} onCreate={handleCreate} />
         {supportEnabled && (
-          <SupportSheet open={supportOpen} onOpenChange={setSupportOpen} agent={support.agent} onRead={support.refresh} />
+          <SupportSheet
+            open={supportOpen}
+            onOpenChange={setSupportOpen}
+            agent={support.agent}
+            onRead={support.refresh}
+          />
         )}
       </div>
     </TooltipProvider>

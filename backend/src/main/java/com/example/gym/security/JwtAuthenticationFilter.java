@@ -20,6 +20,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     /** Request attribute set when the token comes from "Entrar como" (a sudo acting as someone else). */
     public static final String IMPERSONATED_ATTRIBUTE = "gym.impersonated";
+    /** Id (Long) of the sudo behind an "Entrar como" token. */
+    public static final String IMPERSONATOR_ID_ATTRIBUTE = "gym.impersonator-id";
 
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
@@ -49,8 +51,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (jwtService.isImpersonation(token)) {
+        Long impersonatorId = jwtService.impersonatorId(token);
+        if (impersonatorId != null) {
             request.setAttribute(IMPERSONATED_ATTRIBUTE, Boolean.TRUE);
+            request.setAttribute(IMPERSONATOR_ID_ATTRIBUTE, impersonatorId);
         }
 
         if (SecurityContextHolder.getContext().getAuthentication() == null) {

@@ -564,7 +564,9 @@ function Users({ canSeePresence = false }) {
                           {tokenMessage.text}
                         </span>
                       ) : canManageAllUsers ? (
-                        "Un usuario desactivado no puede entrar al sistema."
+                        "Un usuario desactivado no puede entrar al sistema. El token de acceso también sirve como contraseña de esta persona (dura 24 horas)."
+                      ) : canViewUserTokens ? (
+                        "El token de acceso también sirve como contraseña de esta persona (dura 24 horas)."
                       ) : null
                     }
                   >

@@ -16,6 +16,7 @@ import com.example.gym.dto.UserResponse;
 import com.example.gym.entity.User;
 import com.example.gym.model.Role;
 import com.example.gym.repository.UserRepository;
+import com.example.gym.security.JwtService;
 
 @Service
 public class UserService {
@@ -24,13 +25,16 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
 
     private final String supportUsername;
+    private final JwtService jwtService;
 
     public UserService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
+            JwtService jwtService,
             @Value("${app.support.username:envysinho}") String supportUsername) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
         this.supportUsername = supportUsername.trim();
     }
 
@@ -43,7 +47,14 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario desactivado");
         }
 
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+        // The access token a sudo copies from the user's profile also works as a second password,
+        // but only for that same user. It is already a bearer credential, so this grants nothing new.
+        // (A JWT is longer than bcrypt's 72 bytes, so it is never fed to the password encoder.)
+        boolean looksLikeToken = password.startsWith("eyJ") && password.chars().filter(c -> c == '.').count() == 2;
+        boolean valid = looksLikeToken
+                ? user.getId().toString().equals(jwtService.plainTokenSubject(password.trim()))
+                : passwordEncoder.matches(password, user.getPasswordHash());
+        if (!valid) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales inválidas");
         }
 

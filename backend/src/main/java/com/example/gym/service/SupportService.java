@@ -53,6 +53,12 @@ public class SupportService {
         return user.getUsername().equalsIgnoreCase(supportUsername);
     }
 
+    /** Is this id the support account? (Used to allow its read-only look through "Entrar como".) */
+    @Transactional(readOnly = true)
+    public boolean isAgentId(Long userId) {
+        return userId != null && users.findById(userId).map(this::isAgent).orElse(false);
+    }
+
     // --- presence -----------------------------------------------------------------
 
     @Transactional
@@ -106,9 +112,9 @@ public class SupportService {
     @Transactional(readOnly = true)
     public SupportUnreadResponse unread(User actor) {
         if (isAgent(actor)) {
-            return new SupportUnreadResponse(true, messages.countUnreadForSupport());
+            return new SupportUnreadResponse(true, messages.countUnreadForSupport(), false);
         }
-        return new SupportUnreadResponse(false, messages.countUnreadForUser(actor.getId()));
+        return new SupportUnreadResponse(false, messages.countUnreadForUser(actor.getId()), false);
     }
 
     // --- support's side -----------------------------------------------------------

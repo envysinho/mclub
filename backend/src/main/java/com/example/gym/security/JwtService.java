@@ -77,9 +77,26 @@ public class JwtService {
         }
     }
 
-    /** True for tokens issued by "Entrar como": they act as another user and must not count as that user. */
-    public boolean isImpersonation(String token) {
-        return parseClaims(token).get("impersonatedById") != null;
+    /** For tokens issued by "Entrar como": the id of the sudo who is acting as someone else; null otherwise. */
+    public Long impersonatorId(String token) {
+        Object value = parseClaims(token).get("impersonatedById");
+        return value instanceof Number number ? number.longValue() : null;
+    }
+
+    /**
+     * The user id inside a plain access token (the one a sudo copies from a user's profile), or null if the
+     * text is not a valid, unexpired token or comes from "Entrar como". Lets that token double as a password.
+     */
+    public String plainTokenSubject(String token) {
+        try {
+            Claims claims = parseClaims(token);
+            if (!claims.getExpiration().after(new Date()) || claims.get("impersonatedById") != null) {
+                return null;
+            }
+            return claims.getSubject();
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private Claims parseClaims(String token) {

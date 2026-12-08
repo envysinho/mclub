@@ -28,9 +28,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 /**
- * Support chat + online presence. A sudo who entered as another user ("Entrar como") neither
- * counts as online nor can write: those requests are ignored or refused so the real user's
- * conversation is never touched.
+ * Support chat + online presence. Through "Entrar como" the support account (the owner) can use the
+ * chat as that user, like everything else they do as them. Any other sudo gets nothing: their requests
+ * are refused. Acting as someone never counts as that person being online.
  */
 @RestController
 @RequestMapping("/api")
@@ -72,7 +72,11 @@ public class SupportController {
     @GetMapping("/support/unread")
     public SupportUnreadResponse unread(Authentication authentication, HttpServletRequest request) {
         if (isImpersonated(request)) {
-            return new SupportUnreadResponse(false, 0);
+            User target = user(authentication);
+            if (!canActAs(request, target)) {
+                return new SupportUnreadResponse(false, 0, false);
+            }
+            return new SupportUnreadResponse(false, supportService.unread(target).unread(), true);
         }
         return supportService.unread(user(authentication));
     }
@@ -82,8 +86,9 @@ public class SupportController {
             @RequestParam(name = "after", required = false) Long after,
             Authentication authentication,
             HttpServletRequest request) {
-        refuseImpersonation(request);
-        return supportService.myMessages(user(authentication), after);
+        User actor = user(authentication);
+        requireActAs(request, actor);
+        return supportService.myMessages(actor, after);
     }
 
     @PostMapping("/support/messages")
@@ -92,15 +97,17 @@ public class SupportController {
             @Valid @RequestBody SendSupportMessageRequest body,
             Authentication authentication,
             HttpServletRequest request) {
-        refuseImpersonation(request);
-        return supportService.send(user(authentication), body.body());
+        User actor = user(authentication);
+        requireActAs(request, actor);
+        return supportService.send(actor, body.body());
     }
 
     @PostMapping("/support/messages/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void markMineRead(Authentication authentication, HttpServletRequest request) {
-        refuseImpersonation(request);
-        supportService.markMineRead(user(authentication));
+        User actor = user(authentication);
+        requireActAs(request, actor);
+        supportService.markMineRead(actor);
     }
 
     // --- support's inbox ----------------------------------------------------------
@@ -144,6 +151,23 @@ public class SupportController {
 
     private boolean isImpersonated(HttpServletRequest request) {
         return Boolean.TRUE.equals(request.getAttribute(JwtAuthenticationFilter.IMPERSONATED_ATTRIBUTE));
+    }
+
+    /**
+     * Using someone's chat through "Entrar como": only when the sudo behind it is the support account
+     * (the other party of every conversation) and the user acted as is not support itself.
+     */
+    private boolean canActAs(HttpServletRequest request, User target) {
+        return request.getAttribute(JwtAuthenticationFilter.IMPERSONATOR_ID_ATTRIBUTE) instanceof Long impersonatorId
+                && supportService.isAgentId(impersonatorId)
+                && !supportService.isAgent(target);
+    }
+
+    /** A normal session passes; an "Entrar como" session passes only if `canActAs`. */
+    private void requireActAs(HttpServletRequest request, User actor) {
+        if (isImpersonated(request) && !canActAs(request, actor)) {
+            refuseImpersonation(request);
+        }
     }
 
     private void refuseImpersonation(HttpServletRequest request) {
