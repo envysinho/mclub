@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, LogOut, Moon, RotateCcw, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
+import { ChatDots, ChevronRight, LogOut, Moon, RotateCcw, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
 import { NAV_ITEMS } from "@/next/components/AppSidebar";
 import { BOTTOM_TAB_IDS } from "@/next/components/BottomNav";
 import { cn } from "@/lib/utils";
@@ -29,7 +29,7 @@ const menuItemClass =
  * Avatar button + glass menu that grows out of it (same spring and stagger as the
  * bottom bar's "+" menu). Below lg it also lists the sections that are not in the bar.
  */
-function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavigate, onLogout }) {
+function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavigate, onLogout, support }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
@@ -84,6 +84,12 @@ function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavi
             {getInitials(userName)}
           </AvatarFallback>
         </Avatar>
+        {support?.unread > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 size-3.5 rounded-full bg-ios-red ring-2 ring-background"
+          />
+        )}
       </button>
 
       {/* Kept mounted so it can animate in and out. */}
@@ -163,6 +169,28 @@ function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavi
           </div>
         )}
 
+        {support && (
+          <div className="mt-1 border-t border-foreground/10 pt-1">
+            <button
+              type="button"
+              {...itemProps()}
+              onClick={() => run(support.onOpen)}
+              className={cn(menuItemClass, itemState)}
+            >
+              <ChatDots className="size-5 shrink-0" />
+              Soporte
+              {support.unread > 0 && (
+                <span
+                  aria-label={`${support.unread} sin leer`}
+                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-ios-red px-1.5 text-[11px] font-semibold text-white tabular-nums"
+                >
+                  {support.unread}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+
         {onLogout && (
           <div className="mt-1 border-t border-foreground/10 pt-1">
             <button
@@ -196,6 +224,7 @@ function AppHeader({
   onStopImpersonation,
   currentPage,
   onNavigate,
+  support,
 }) {
   const impersonatorName = impersonator?.name || impersonator?.username || "sudo";
   const userName = user?.name || user?.username || "usuario";
@@ -286,6 +315,7 @@ function AppHeader({
             currentPage={currentPage}
             onNavigate={onNavigate}
             onLogout={onLogout}
+            support={support}
           />
         )}
       </div>

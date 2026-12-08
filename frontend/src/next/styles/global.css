@@ -4,10 +4,13 @@
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
-/* Wide layouts follow the navigation preference saved in Perfil. */
+/* Tablets in landscape (touch, wide). */
+@custom-variant tablet-land (@media (min-width: 64rem) and (pointer: coarse));
+/* Tablets in landscape follow the "Barra superior" preference saved in Perfil.
+   Computers (mouse) always keep the right-hand rail: the option does not exist there. */
 @custom-variant top-nav {
   html[data-nav="top"] & {
-    @media (min-width: 64rem) {
+    @media (min-width: 64rem) and (pointer: coarse) {
       @slot;
     }
   }
@@ -420,6 +423,8 @@ body::-webkit-scrollbar {
 
 /* Tinted glass for the primary action (e.g. "Nueva venta"). */
 .glass-tint {
+  /* Solid first: older tablet browsers without color-mix() keep a visible button. */
+  background: var(--primary);
   background: color-mix(in oklab, var(--primary) 80%, transparent);
   color: var(--primary-foreground);
   border: 1px solid rgb(255 255 255 / 0.28);

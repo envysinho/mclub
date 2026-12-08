@@ -47,6 +47,10 @@ public class User {
     @Column(name = "avatar", columnDefinition = "TEXT")
     private String avatar;
 
+    // Last "still here" signal from the app (see PresenceService). Never exposed in UserResponse.
+    @Column(name = "last_seen_at")
+    private Instant lastSeenAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -113,6 +117,10 @@ public class User {
 
     public void setAvatar(String avatar) {
         this.avatar = avatar;
+    }
+
+    public Instant getLastSeenAt() {
+        return lastSeenAt;
     }
 
     public Instant getCreatedAt() {

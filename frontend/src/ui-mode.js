@@ -4,7 +4,6 @@
 // interface and shows the "try the new interface" prompt (product decision).
 const UI_MODE_KEY = "gym.ui-mode";
 const PROMO_SEEN_KEY = "gym.ui-promo-seen";
-const WELCOME_KEY = "gym.ui-welcome";
 
 export const UI_MODES = { classic: "classic", next: "next" };
 
@@ -32,8 +31,6 @@ export function getUiMode() {
 /** Switches interface. A full reload is required so only one stylesheet is ever loaded. */
 export function switchUiMode(mode) {
   write(UI_MODE_KEY, mode);
-  // The new interface greets you once right after switching to it.
-  write(WELCOME_KEY, mode === UI_MODES.next ? "1" : null);
   write(PROMO_SEEN_KEY, "1");
   window.location.reload();
 }
@@ -50,13 +47,4 @@ export function hasSeenUiPromo() {
 
 export function markUiPromoSeen() {
   write(PROMO_SEEN_KEY, "1");
-}
-
-/** True right after switching to the new interface, until the beta notice is accepted. */
-export function hasUiWelcome() {
-  return read(WELCOME_KEY) === "1";
-}
-
-export function clearUiWelcome() {
-  write(WELCOME_KEY, null);
 }

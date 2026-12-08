@@ -255,10 +255,15 @@ function HealthCard({ tint, icon: Icon, label, value, detail, onClick, children,
 const EXPIRING_WINDOW_DAYS = 7;
 const EXPIRING_VISIBLE = 5;
 
-function expiringLabel(days) {
-  if (days <= 0) return "Vence hoy";
-  if (days === 1) return "Vence mañana";
-  return `Vence en ${days} días`;
+const expiryDateFormatter = new Intl.DateTimeFormat("es-PE", { weekday: "short", day: "numeric", month: "short" });
+
+// The expiry date itself ("Vence el jue 10 dic"), as the gym asked. Date-only values are
+// read as local dates: `new Date("2026-12-10")` is UTC midnight, the day before in Peru.
+function expiringLabel(endDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(endDate ?? ""));
+  if (!match) return "Por vencer";
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return `Vence el ${expiryDateFormatter.format(date).replace(/\./g, "").replace(",", "")}`;
 }
 
 function initials(client) {
@@ -287,7 +292,7 @@ function ExpiringRow({ client, canRenew, onRenew }) {
           <p className="truncate font-medium">{fullName(client)}</p>
           <p className="truncate text-sm text-muted-foreground">
             <span className={cn("font-medium", urgent ? TINTS.red.text : TINTS.orange.text)}>
-              {expiringLabel(days)}
+              {expiringLabel(client.activeMembership?.endDate)}
             </span>
             {client.activeMembership?.planName ? ` · ${client.activeMembership.planName}` : ""}
           </p>

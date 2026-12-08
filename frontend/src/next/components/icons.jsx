@@ -21,6 +21,7 @@ function adapt(PhIcon, displayName) {
   return Icon;
 }
 
+export const ChatDots = adapt(Ph.ChatCircleDots, "ChatDots");
 export const Activity = adapt(Ph.Pulse, "Activity");
 export const ArrowRight = adapt(Ph.ArrowRight, "ArrowRight");
 export const Banknote = adapt(Ph.Money, "Banknote");

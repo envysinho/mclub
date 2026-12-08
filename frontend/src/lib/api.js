@@ -301,3 +301,56 @@ export async function deleteUser(id, onUnauthorized) {
     onUnauthorized
   );
 }
+
+// --- Presence and support chat ---------------------------------------------------
+
+/** "I'm still here": the server ignores it when a sudo is acting as someone else. */
+export async function sendHeartbeat(onUnauthorized) {
+  return apiFetch("/api/presence/heartbeat", { method: "POST" }, onUnauthorized);
+}
+
+/** Only the support account may call this: [{ userId, lastSeenAt, active }]. */
+export async function getPresence(onUnauthorized) {
+  return apiFetch("/api/presence", {}, onUnauthorized);
+}
+
+/** { agent, unread }: unread messages for me (or for every conversation, if I am support). */
+export async function getSupportUnread(onUnauthorized) {
+  return apiFetch("/api/support/unread", {}, onUnauthorized);
+}
+
+function afterQuery(after) {
+  return after ? `?after=${encodeURIComponent(after)}` : "";
+}
+
+export async function listMySupportMessages(after, onUnauthorized) {
+  return apiFetch(`/api/support/messages${afterQuery(after)}`, {}, onUnauthorized);
+}
+
+export async function sendSupportMessage(body, onUnauthorized) {
+  return apiFetch("/api/support/messages", { method: "POST", body: JSON.stringify({ body }) }, onUnauthorized);
+}
+
+export async function markMySupportRead(onUnauthorized) {
+  return apiFetch("/api/support/messages/read", { method: "POST" }, onUnauthorized);
+}
+
+export async function listSupportConversations(onUnauthorized) {
+  return apiFetch("/api/support/conversations", {}, onUnauthorized);
+}
+
+export async function listSupportMessagesWith(userId, after, onUnauthorized) {
+  return apiFetch(`/api/support/conversations/${userId}/messages${afterQuery(after)}`, {}, onUnauthorized);
+}
+
+export async function replyToSupportConversation(userId, body, onUnauthorized) {
+  return apiFetch(
+    `/api/support/conversations/${userId}/messages`,
+    { method: "POST", body: JSON.stringify({ body }) },
+    onUnauthorized
+  );
+}
+
+export async function markSupportConversationRead(userId, onUnauthorized) {
+  return apiFetch(`/api/support/conversations/${userId}/read`, { method: "POST" }, onUnauthorized);
+}

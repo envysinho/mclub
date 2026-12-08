@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import AppHeader from "@/next/components/AppHeader";
 import BottomNav from "@/next/components/BottomNav";
 import SideRail from "@/next/components/SideRail";
-import { ToastHost } from "@/next/components/Toast";
-import WelcomeIntro from "@/next/components/WelcomeIntro";
+import SupportSheet from "@/next/components/SupportSheet";
+import { showToast, ToastHost } from "@/next/components/Toast";
 import { TooltipProvider } from "@/next/components/ui/tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAccent } from "@/next/hooks/useAccent";
 import { useMotionPreference } from "@/next/hooks/useMotion";
+import { useSupportUnread } from "@/next/hooks/useSupport";
 import { useTheme } from "@/next/hooks/useTheme";
 import Dashboard from "@/next/pages/Dashboard";
 import CashRegister from "@/next/pages/CashRegister";
@@ -114,6 +115,19 @@ function AppContent() {
   const activeSearchQuery =
     searchQuery.trim().length >= MIN_SEARCH_LENGTH ? searchQuery : "";
   const isAccessUser = user?.role === "ACCESS";
+
+  // Support chat: badge in the profile menu + the sheet. Not while acting as someone else
+  // (the server refuses it) and not for kiosk accounts.
+  const [supportOpen, setSupportOpen] = useState(false);
+  const supportOpenRef = useRef(false);
+  supportOpenRef.current = supportOpen;
+  const supportEnabled = isAuthenticated && !isAccessUser && !isImpersonating;
+  const support = useSupportUnread({
+    enabled: supportEnabled,
+    onIncrease: ({ agent }) => {
+      if (!supportOpenRef.current) showToast(agent ? "Nuevo mensaje de tu equipo" : "Soporte te respondió");
+    },
+  });
 
   useEffect(() => {
     const normalizedSearch = normalizeSearch(activeSearchQuery.trim());
@@ -225,7 +239,7 @@ function AppContent() {
       case "reports":
         return user?.role === "SUDO" || user?.role === "ADMIN" ? <Reports /> : <Dashboard onNavigate={setCurrentPage} />;
       case "users":
-        return user?.role === "SUDO" || user?.role === "ADMIN" ? <Users /> : <Dashboard onNavigate={setCurrentPage} />;
+        return user?.role === "SUDO" || user?.role === "ADMIN" ? <Users canSeePresence={support.agent} /> : <Dashboard onNavigate={setCurrentPage} />;
       case "profile":
         return <Profile isDark={isDark} onToggleTheme={toggleTheme} />;
       case "dashboard":
@@ -259,7 +273,6 @@ function AppContent() {
     return (
       <TooltipProvider>
       <ToastHost />
-      <WelcomeIntro />
         <div className="flex min-h-svh flex-col bg-background">
           <AppHeader
             title={PAGE_META.qrAccess.title}
@@ -284,7 +297,6 @@ function AppContent() {
   return (
     <TooltipProvider>
       <ToastHost />
-      <WelcomeIntro />
       <div className="flex min-h-svh flex-col bg-background">
         <main className="flex min-w-0 flex-1 flex-col">
           <AppHeader
@@ -302,6 +314,7 @@ function AppContent() {
             onStopImpersonation={stopImpersonation}
             currentPage={currentPage}
             onNavigate={setCurrentPage}
+            support={supportEnabled ? { unread: support.unread, onOpen: () => setSupportOpen(true) } : undefined}
           />
           <div className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-1 flex-col gap-4 overflow-x-clip px-4 pt-2 pb-24 sm:gap-5 sm:px-6 sm:pb-32 lg:px-8 lg:pb-8">
             {renderPage()}
@@ -313,6 +326,9 @@ function AppContent() {
           onCreate={handleCreate}
         />
         <SideRail currentPage={currentPage} onNavigate={setCurrentPage} onCreate={handleCreate} />
+        {supportEnabled && (
+          <SupportSheet open={supportOpen} onOpenChange={setSupportOpen} agent={support.agent} onRead={support.refresh} />
+        )}
       </div>
     </TooltipProvider>
   );

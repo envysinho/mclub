@@ -30,7 +30,8 @@ import { Button } from "@/next/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/next/components/ui/sheet";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
-import { createUser, deleteUser, getUserToken, impersonateUser, listUsers, updateUser } from "@/lib/api";
+import { createUser, deleteUser, getPresence, getUserToken, impersonateUser, listUsers, updateUser } from "@/lib/api";
+import { presenceLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const EMPTY_USER = {
@@ -93,24 +94,38 @@ function isSudoRole(role) {
   return String(role ?? "").toUpperCase() === "SUDO";
 }
 
-function UserAvatar({ user, className }) {
+function UserAvatar({ user, className, online = false }) {
   return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full font-semibold",
-        user.enabled ? "bg-primary/12 text-primary" : "bg-foreground/6 text-muted-foreground",
-        className
+    <span className="relative inline-flex shrink-0">
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-full font-semibold",
+          user.enabled ? "bg-primary/12 text-primary" : "bg-foreground/6 text-muted-foreground",
+          className
+        )}
+        aria-hidden="true"
+      >
+        {user.avatar ? (
+          <img src={user.avatar} alt="" className="size-full rounded-full object-cover" />
+        ) : (
+          getInitials(displayUserName(user))
+        )}
+      </span>
+      {online && (
+        <span
+          aria-hidden="true"
+          className="absolute right-0 bottom-0 size-3 rounded-full bg-ios-green ring-2 ring-card"
+        />
       )}
-      aria-hidden="true"
-    >
-      {getInitials(displayUserName(user))}
     </span>
   );
 }
 
-function Users() {
+function Users({ canSeePresence = false }) {
   const { beginImpersonation, logout, user: currentUser, updateCurrentUser } = useAuth();
   const [users, setUsers] = useState([]);
+  // Only the support account gets this: { [userId]: { active, lastSeenAt } }, refreshed every few seconds.
+  const [presence, setPresence] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [formError, setFormError] = useState(null);
@@ -128,6 +143,29 @@ function Users() {
   const [isLoadingToken, setIsLoadingToken] = useState(false);
   const [tokenMessage, setTokenMessage] = useState(null);
   const tokenRequestId = useRef(0);
+
+  useEffect(() => {
+    if (!canSeePresence) return undefined;
+    let stopped = false;
+    const load = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const list = await getPresence(logout);
+        if (!stopped) setPresence(Object.fromEntries(list.map((item) => [item.userId, item])));
+      } catch {
+        // Presence is a nicety: keep the last known values.
+      }
+    };
+    load();
+    const timer = setInterval(load, 10_000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSeePresence]);
 
   const canManageAllUsers = isSudoRole(currentUser?.role);
   const canViewUserTokens = isSudoRole(currentUser?.role);
@@ -338,6 +376,7 @@ function Users() {
   const others = users.filter((user) => !ROLES.some((role) => role.value === roleInfo(user.role).value));
   if (others.length) sections.push({ ...roleInfo(null), value: "OTHER", users: others });
   const activeCount = users.filter((user) => user.enabled).length;
+  const onlineCount = canSeePresence ? users.filter((user) => presence[user.id]?.active).length : 0;
 
   const formRole = roleInfo(userForm.role);
 
@@ -348,8 +387,20 @@ function Users() {
           <h2 className="text-lg font-semibold tracking-tight">Equipo</h2>
           {!isLoading && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              {users.length} {users.length === 1 ? "usuario" : "usuarios"} · {activeCount}{" "}
-              {activeCount === 1 ? "activo" : "activos"}
+              {users.length} {users.length === 1 ? "usuario" : "usuarios"}
+              {canSeePresence ? (
+                <>
+                  {" · "}
+                  <span className={onlineCount > 0 ? "font-medium text-ios-green" : undefined}>
+                    {onlineCount} en línea
+                  </span>
+                </>
+              ) : (
+                <>
+                  {" · "}
+                  {activeCount} {activeCount === 1 ? "activo" : "activos"}
+                </>
+              )}
             </p>
           )}
         </div>
@@ -395,7 +446,7 @@ function Users() {
                             onClick={() => openDetail(user)}
                             className="flex w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
                           >
-                            <UserAvatar user={user} className="size-10 text-sm" />
+                            <UserAvatar user={user} className="size-10 text-sm" online={Boolean(presence[user.id]?.active)} />
                             <span className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-2">
@@ -413,6 +464,12 @@ function Users() {
                                 <span className="block truncate text-sm text-muted-foreground">
                                   @{user.username}
                                   {!user.enabled && <span className="text-ios-red"> · Desactivado</span>}
+                                  {canSeePresence && user.enabled && presenceLabel(presence[user.id]) && (
+                                    <span className={presence[user.id]?.active ? "font-medium text-ios-green" : undefined}>
+                                      {" · "}
+                                      {presenceLabel(presence[user.id]).text}
+                                    </span>
+                                  )}
                                 </span>
                               </span>
                               <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" weight="bold" />
@@ -446,9 +503,17 @@ function Users() {
           {detailUser && (
             <>
               <SheetHeader className="items-center gap-2 px-12 pt-2 text-center">
-                <UserAvatar user={detailUser} className="size-20 text-2xl" />
+                <UserAvatar user={detailUser} className="size-20 text-2xl" online={Boolean(presence[detailUser.id]?.active)} />
                 <SheetTitle className="text-xl font-semibold tracking-tight">{displayUserName(detailUser)}</SheetTitle>
-                <SheetDescription>@{detailUser.username}</SheetDescription>
+                <SheetDescription>
+                  @{detailUser.username}
+                  {canSeePresence && presenceLabel(presence[detailUser.id]) && (
+                    <span className={presence[detailUser.id]?.active ? "font-medium text-ios-green" : undefined}>
+                      {" · "}
+                      {presenceLabel(presence[detailUser.id]).text}
+                    </span>
+                  )}
+                </SheetDescription>
                 <span
                   className={cn(
                     "rounded-full px-2.5 py-1 text-[13px] font-medium",

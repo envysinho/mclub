@@ -77,6 +77,11 @@ public class JwtService {
         }
     }
 
+    /** True for tokens issued by "Entrar como": they act as another user and must not count as that user. */
+    public boolean isImpersonation(String token) {
+        return parseClaims(token).get("impersonatedById") != null;
+    }
+
     private Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith(secretKey)

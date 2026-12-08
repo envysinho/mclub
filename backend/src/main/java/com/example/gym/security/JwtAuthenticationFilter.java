@@ -18,6 +18,9 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /** Request attribute set when the token comes from "Entrar como" (a sudo acting as someone else). */
+    public static final String IMPERSONATED_ATTRIBUTE = "gym.impersonated";
+
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
 
@@ -44,6 +47,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (!jwtService.isTokenValid(token)) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Sesión expirada");
             return;
+        }
+
+        if (jwtService.isImpersonation(token)) {
+            request.setAttribute(IMPERSONATED_ATTRIBUTE, Boolean.TRUE);
         }
 
         if (SecurityContextHolder.getContext().getAuthentication() == null) {

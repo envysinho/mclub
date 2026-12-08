@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import PresenceBeacon from "@/PresenceBeacon";
 import { getUiMode, switchUiMode, UI_MODES } from "@/ui-mode";
 
 const ClassicApp = lazy(() => import("@/classic/index.jsx"));
@@ -93,6 +94,7 @@ function Root() {
 
   return (
     <ErrorBoundary>
+      {isAuthenticated && <PresenceBeacon />}
       <Suspense fallback={<LoadingScreen />}>
         {!isAuthenticated ? <Login /> : target === UI_MODES.next ? <NextApp /> : <ClassicApp />}
       </Suspense>

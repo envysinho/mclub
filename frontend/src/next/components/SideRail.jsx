@@ -118,7 +118,7 @@ function SideRail({ currentPage, onNavigate, onCreate }) {
         aria-label="Crear"
         aria-hidden={!createOpen}
         className={cn(
-          "glass fixed right-24 bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] max-h-[calc(100dvh-3rem)] overflow-y-auto z-50 hidden w-72 origin-bottom-right rounded-3xl p-2 transition-[scale,opacity,translate] lg:block",
+          "glass fixed right-24 bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain supports-[height:100svh]:max-h-[calc(100svh-3rem)] z-50 hidden w-72 origin-bottom-right rounded-3xl p-2 transition-[scale,opacity,translate] lg:block",
           createOpen
             ? "translate-y-0 scale-100 opacity-100 duration-[420ms] ease-[cubic-bezier(0.34,1.3,0.5,1)]"
             : "pointer-events-none translate-y-3 scale-[0.4] opacity-0 duration-200 ease-in"

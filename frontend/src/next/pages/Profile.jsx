@@ -421,12 +421,12 @@ function Profile({ isDark, onToggleTheme }) {
               <IosSwitch checked={isDark} onChange={onToggleTheme} label="Modo oscuro" />
             </div>
           )}
-          <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-base lg:flex">
+          <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-base tablet-land:flex">
             <LayoutGrid className="size-5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1">
               <span className="block">Barra superior</span>
               <span className="block text-[13px] text-muted-foreground">
-                Secciones flotando arriba, como en iPad, en vez del menú lateral
+                Secciones flotando arriba en vez de al costado
               </span>
             </span>
             <IosSwitch
