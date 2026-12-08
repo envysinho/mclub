@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, CreditCard, Home, LogOut, Package, PanelLeftClose, PanelLeftOpen, QrCode, Receipt, RotateCcw, ScanLine, ShieldCheck, Users, WalletCards } from "@/next/components/icons";
+import { BarChart3, Boxes, CreditCard, Home, LogOut, Package, PanelLeftClose, PanelLeftOpen, QrCode, Receipt, ScanLine, ShieldCheck, Users, WalletCards } from "@/next/components/icons";
 import {
   Sidebar,
   SidebarContent,
@@ -9,7 +9,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/next/components/ui/tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { isClassicRetired, switchUiMode, UI_MODES } from "@/ui-mode";
 
 export const NAV_ITEMS = [
   { id: "dashboard", icon: Home, label: "Inicio" },
@@ -116,14 +115,6 @@ function AppSidebar({ currentPage, onNavigate }) {
           showLabels ? "px-3" : "items-center"
         )}
       >
-        {!isClassicRetired() && (
-          <RailButton
-            icon={RotateCcw}
-            label="Interfaz clásica"
-            showLabel={showLabels}
-            onClick={() => switchUiMode(UI_MODES.classic)}
-          />
-        )}
         {!isMobile && (
           <RailButton
             icon={open ? PanelLeftClose : PanelLeftOpen}

@@ -1,9 +1,7 @@
-import { Component, lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import PresenceBeacon from "@/PresenceBeacon";
-import { getUiMode, isClassicRetired, switchUiMode, UI_MODES } from "@/ui-mode";
 
-const ClassicApp = lazy(() => import("@/classic/index.jsx"));
 const NextApp = lazy(() => import("@/next/index.jsx"));
 const Login = lazy(() => import("@/next/login.jsx"));
 
@@ -28,7 +26,7 @@ function LoadingScreen() {
   );
 }
 
-/** Instead of a blank page when something breaks: show the error and a way back to the classic interface. */
+/** Instead of a blank page when something breaks: show the error and a way to reload. */
 class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
@@ -53,7 +51,7 @@ class ErrorBoundary extends Component {
         </p>
         <button
           type="button"
-          onClick={() => (isClassicRetired() ? window.location.reload() : switchUiMode(UI_MODES.classic))}
+          onClick={() => window.location.reload()}
           style={{
             border: 0,
             borderRadius: 999,
@@ -64,40 +62,20 @@ class ErrorBoundary extends Component {
             cursor: "pointer",
           }}
         >
-          {isClassicRetired() ? "Recargar" : "Volver a la interfaz clásica"}
+          Recargar
         </button>
       </div>
     );
   }
 }
 
-// Each interface ships its own global stylesheet (tokens, base styles). Once one has been
-// loaded in this page, mounting the other would mix both, so we reload instead.
-let mountedStyles = null;
-
 function Root() {
   const { isAuthenticated } = useAuth();
-  // The login screen uses the new interface's styles.
-  const target = isAuthenticated ? getUiMode() : UI_MODES.next;
-  const needsReload = mountedStyles !== null && mountedStyles !== target;
-
-  useEffect(() => {
-    if (needsReload) {
-      window.location.reload();
-    }
-  }, [needsReload]);
-
-  if (needsReload) {
-    return <LoadingScreen />;
-  }
-  mountedStyles = target;
 
   return (
     <ErrorBoundary>
       {isAuthenticated && <PresenceBeacon />}
-      <Suspense fallback={<LoadingScreen />}>
-        {!isAuthenticated ? <Login /> : target === UI_MODES.next ? <NextApp /> : <ClassicApp />}
-      </Suspense>
+      <Suspense fallback={<LoadingScreen />}>{isAuthenticated ? <NextApp /> : <Login />}</Suspense>
     </ErrorBoundary>
   );
 }

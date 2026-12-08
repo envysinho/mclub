@@ -27,7 +27,7 @@ export function applyAccent(id) {
   else root.setAttribute("data-accent", id);
 }
 
-/** Applies the saved color while the new interface is mounted (the classic one keeps its own). */
+/** Applies the saved color of the app. */
 export function useAccent() {
   const [accent, setAccentState] = useState(getStoredAccent);
 
