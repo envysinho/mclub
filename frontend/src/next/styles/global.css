@@ -545,3 +545,39 @@ html[data-motion="off"] *::after {
     backdrop-filter: blur(20px) saturate(180%);
   }
 }
+
+.login-background {
+  --primary: #0054b5;
+  --primary-foreground: #fff;
+  --ring: #0066d6;
+  background-image:
+    radial-gradient(ellipse at 30% 28%, color-mix(in srgb, var(--primary) 25%, transparent), transparent 46%),
+    radial-gradient(ellipse at 74% 78%, rgb(54 166 230 / 0.21), transparent 48%);
+}
+
+.dark .login-background {
+  --primary: #55aaff;
+  --primary-foreground: #001a33;
+  --ring: #55aaff;
+}
+
+.login-entry-display { display: none; }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  html:not([data-motion="off"]) .login-entry:has(.login-entry-display) input {
+    color: transparent;
+    caret-color: var(--foreground);
+  }
+
+  html:not([data-motion="off"]) .login-entry-display { display: block; }
+
+  .login-entry-character {
+    display: inline-block;
+    animation: login-character-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes login-character-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
