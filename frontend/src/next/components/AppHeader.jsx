@@ -219,7 +219,7 @@ function AppHeader({
       {showSearch && (
         // iOS-style search field: takes the row; theme + profile sit at its right.
         // text-base (16px) on purpose: smaller text makes iOS Safari zoom in on focus.
-        <div role="search" className="relative min-w-0 flex-1 lg:max-w-[calc(50%-15rem)]">
+        <div role="search" className="desktop-search-alignment relative min-w-0 flex-1 lg:ml-[max(0px,calc((100%+4rem-1400px)/2))] lg:max-w-[calc(min(50%,668px)-15rem)]">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
