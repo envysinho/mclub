@@ -195,7 +195,7 @@ function Profile({ isDark, onToggleTheme }) {
     metric === "sales" ? Number(stats?.salesThisMonth ?? 0) : Number(stats?.attendancesThisMonth ?? 0);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 sm:gap-6">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 sm:gap-6 top-nav:mt-8">
       {/* Cover + photo */}
       <section className="relative overflow-hidden rounded-[2rem] bg-card shadow-soft">
         <div
