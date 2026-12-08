@@ -13,7 +13,10 @@ import com.example.gym.entity.SupportMessage;
 public interface SupportMessageRepository extends JpaRepository<SupportMessage, Long> {
 
     /** The latest messages of a conversation, newest first (the caller reverses them). */
-    List<SupportMessage> findTop100ByConversationUserIdOrderByIdDesc(Long conversationUserId);
+    List<SupportMessage> findTop50ByConversationUserIdOrderByIdDesc(Long conversationUserId);
+
+    /** An older page, newest first (for "load earlier messages"). */
+    List<SupportMessage> findTop50ByConversationUserIdAndIdLessThanOrderByIdDesc(Long conversationUserId, Long beforeId);
 
     List<SupportMessage> findTop200ByConversationUserIdAndIdGreaterThanOrderByIdAsc(Long conversationUserId, Long afterId);
 

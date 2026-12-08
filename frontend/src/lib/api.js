@@ -324,12 +324,14 @@ export async function getSupportUnread(onUnauthorized) {
   return apiFetch("/api/support/unread", {}, onUnauthorized);
 }
 
-function afterQuery(after) {
+/** `after`: only newer messages (polling). `before`: the page just older (scrolling up). */
+function cursorQuery(after, before) {
+  if (before) return `?before=${encodeURIComponent(before)}`;
   return after ? `?after=${encodeURIComponent(after)}` : "";
 }
 
-export async function listMySupportMessages(after, onUnauthorized) {
-  return apiFetch(`/api/support/messages${afterQuery(after)}`, {}, onUnauthorized);
+export async function listMySupportMessages(after, onUnauthorized, before) {
+  return apiFetch(`/api/support/messages${cursorQuery(after, before)}`, {}, onUnauthorized);
 }
 
 export async function sendSupportMessage(body, onUnauthorized) {
@@ -344,8 +346,8 @@ export async function listSupportConversations(onUnauthorized) {
   return apiFetch("/api/support/conversations", {}, onUnauthorized);
 }
 
-export async function listSupportMessagesWith(userId, after, onUnauthorized) {
-  return apiFetch(`/api/support/conversations/${userId}/messages${afterQuery(after)}`, {}, onUnauthorized);
+export async function listSupportMessagesWith(userId, after, onUnauthorized, before) {
+  return apiFetch(`/api/support/conversations/${userId}/messages${cursorQuery(after, before)}`, {}, onUnauthorized);
 }
 
 export async function replyToSupportConversation(userId, body, onUnauthorized) {

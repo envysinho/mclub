@@ -92,9 +92,9 @@ public class SupportService {
     // --- the user's own conversation ----------------------------------------------
 
     @Transactional(readOnly = true)
-    public List<SupportMessageResponse> myMessages(User actor, Long afterId) {
+    public List<SupportMessageResponse> myMessages(User actor, Long afterId, Long beforeId) {
         requireParticipant(actor);
-        return load(actor.getId(), afterId);
+        return load(actor.getId(), afterId, beforeId);
     }
 
     @Transactional
@@ -151,10 +151,10 @@ public class SupportService {
     }
 
     @Transactional(readOnly = true)
-    public List<SupportMessageResponse> messagesWith(User actor, Long userId, Long afterId) {
+    public List<SupportMessageResponse> messagesWith(User actor, Long userId, Long afterId, Long beforeId) {
         requireAgent(actor);
         requireTarget(userId);
-        return load(userId, afterId);
+        return load(userId, afterId, beforeId);
     }
 
     @Transactional
@@ -172,10 +172,17 @@ public class SupportService {
 
     // --- helpers ------------------------------------------------------------------
 
-    private List<SupportMessageResponse> load(Long conversationUserId, Long afterId) {
+    /**
+     * Oldest first. No cursor: the latest page. `beforeId`: the page just older than that
+     * message (scrolling up). `afterId`: everything newer (polling).
+     */
+    private List<SupportMessageResponse> load(Long conversationUserId, Long afterId, Long beforeId) {
         List<SupportMessage> found;
-        if (afterId == null) {
-            found = new ArrayList<>(messages.findTop100ByConversationUserIdOrderByIdDesc(conversationUserId));
+        if (beforeId != null) {
+            found = new ArrayList<>(messages.findTop50ByConversationUserIdAndIdLessThanOrderByIdDesc(conversationUserId, beforeId));
+            Collections.reverse(found);
+        } else if (afterId == null) {
+            found = new ArrayList<>(messages.findTop50ByConversationUserIdOrderByIdDesc(conversationUserId));
             Collections.reverse(found);
         } else {
             found = messages.findTop200ByConversationUserIdAndIdGreaterThanOrderByIdAsc(conversationUserId, afterId);

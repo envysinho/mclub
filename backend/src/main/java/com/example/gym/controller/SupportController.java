@@ -84,11 +84,12 @@ public class SupportController {
     @GetMapping("/support/messages")
     public List<SupportMessageResponse> myMessages(
             @RequestParam(name = "after", required = false) Long after,
+            @RequestParam(name = "before", required = false) Long before,
             Authentication authentication,
             HttpServletRequest request) {
         User actor = user(authentication);
         requireActAs(request, actor);
-        return supportService.myMessages(actor, after);
+        return supportService.myMessages(actor, after, before);
     }
 
     @PostMapping("/support/messages")
@@ -122,10 +123,11 @@ public class SupportController {
     public List<SupportMessageResponse> messagesWith(
             @PathVariable("userId") Long userId,
             @RequestParam(name = "after", required = false) Long after,
+            @RequestParam(name = "before", required = false) Long before,
             Authentication authentication,
             HttpServletRequest request) {
         refuseImpersonation(request);
-        return supportService.messagesWith(user(authentication), userId, after);
+        return supportService.messagesWith(user(authentication), userId, after, before);
     }
 
     @PostMapping("/support/conversations/{userId}/messages")

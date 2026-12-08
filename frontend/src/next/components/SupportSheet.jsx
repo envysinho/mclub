@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChatDots, ChevronLeft, ChevronRight, Pencil as PencilSimple, SendHorizontal } from "@/next/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/next/components/ui/avatar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/next/components/ui/sheet";
@@ -19,6 +19,8 @@ import { clockTime, dayLabel, isSameDay, presenceLabel, shortStamp } from "@/lib
 import { cn } from "@/lib/utils";
 
 const THREAD_POLL_MS = 4000;
+// Messages per page; must match the server (SupportService).
+const PAGE_SIZE = 50;
 const INBOX_POLL_MS = 6000;
 const PRESENCE_POLL_MS = 5000;
 
@@ -91,110 +93,10 @@ function PersonAvatar({ name, avatar, online, className }) {
   );
 }
 
-/** One conversation: bubbles + composer. `incomingFromSupport` says which side is "them". */
-function Thread({ api, incomingFromSupport, onRead, emptyText }) {
-  const [messages, setMessages] = useState(null); // null while the first load runs
-  const [error, setError] = useState(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const listRef = useRef(null);
-  const inputRef = useRef(null);
-  const stickRef = useRef(true);
-  const lastIdRef = useRef(0);
-  const markedRef = useRef(0);
-  const firstScrollRef = useRef(true);
-  const apiRef = useRef(api);
-  apiRef.current = api;
-  const onReadRef = useRef(onRead);
-  onReadRef.current = onRead;
-
-  const merge = useCallback((incoming) => {
-    setMessages((current) => {
-      const base = current ?? [];
-      const known = new Set(base.map((message) => message.id));
-      const fresh = incoming.filter((message) => !known.has(message.id));
-      return fresh.length || current === null ? [...base, ...fresh] : current;
-    });
-  }, []);
-
-  usePolling(
-    async () => {
-      try {
-        const data = await apiRef.current.list(lastIdRef.current || null);
-        setError(null);
-        // The cursor only moves with what the server returned (never with a message I just sent),
-        // so a reply that arrived at the same moment is not skipped.
-        if (data.length) lastIdRef.current = data[data.length - 1].id;
-        merge(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "No se pudo cargar el chat");
-        setMessages((current) => current ?? []);
-      }
-    },
-    THREAD_POLL_MS
-  );
-
-  // Tell the server the incoming messages were seen (once per newest message).
-  useEffect(() => {
-    if (!messages) return;
-    const unseen = messages.filter((message) => message.fromSupport === incomingFromSupport && !message.readAt);
-    const newest = unseen.length ? unseen[unseen.length - 1].id : 0;
-    if (newest > markedRef.current && document.visibilityState === "visible") {
-      markedRef.current = newest;
-      apiRef.current
-        .markRead()
-        .then(() => onReadRef.current?.())
-        .catch(() => {});
-    }
-  }, [messages, incomingFromSupport]);
-
-  // Stay at the bottom when new messages arrive, unless the reader scrolled up.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (!list || !messages) return;
-    const last = messages[messages.length - 1];
-    const mine = last && last.fromSupport !== incomingFromSupport;
-    if (stickRef.current || mine) {
-      list.scrollTo({ top: list.scrollHeight, behavior: firstScrollRef.current || prefersNoMotion() ? "auto" : "smooth" });
-      firstScrollRef.current = false;
-    }
-  }, [messages, incomingFromSupport]);
-
-  useLayoutEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
-  }, [text]);
-
-  const submit = async () => {
-    const body = text.trim();
-    if (!body || sending) return;
-    setSending(true);
-    setError(null);
-    try {
-      const sent = await apiRef.current.send(body);
-      setText("");
-      stickRef.current = true;
-      merge([sent]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo enviar");
-    } finally {
-      setSending(false);
-      inputRef.current?.focus();
-    }
-  };
-
-  const handleKeyDown = (event) => {
-    // Enter sends on computers; on touch screens it adds a line (the send button sends).
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
-      event.preventDefault();
-      submit();
-    }
-  };
-
+/** The bubbles. Memoized so typing in the composer does not redraw the conversation. */
+const MessageList = memo(function MessageList({ messages, incomingFromSupport }) {
   const rows = [];
-  (messages ?? []).forEach((message, index, all) => {
+  messages.forEach((message, index, all) => {
     const previous = all[index - 1];
     const next = all[index + 1];
     if (!previous || !isSameDay(previous.createdAt, message.createdAt)) {
@@ -226,6 +128,228 @@ function Thread({ api, incomingFromSupport, onRead, emptyText }) {
       </div>
     );
   });
+  return rows;
+});
+
+// Browsers that grow a textarea with its text on their own (no measuring on every key).
+const AUTO_SIZING = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
+
+/** The text box and send button. Keeps its own text so each key only redraws this. */
+const Composer = memo(function Composer({ onSend }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || AUTO_SIZING) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  }, [text]);
+
+  const submit = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    const ok = await onSend(body);
+    if (ok) setText("");
+    setSending(false);
+    inputRef.current?.focus();
+  };
+
+  const handleKeyDown = (event) => {
+    // Enter sends on computers; on touch screens it adds a line (the send button sends).
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
+      event.preventDefault();
+      submit();
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      className="flex shrink-0 items-end gap-2 border-t border-foreground/10 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
+    >
+      <textarea
+        ref={inputRef}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={handleKeyDown}
+        rows={1}
+        maxLength={2000}
+        placeholder="Escribe un mensaje"
+        aria-label="Mensaje"
+        enterKeyHint="send"
+        // text-base (16px) on purpose: smaller text makes iOS Safari zoom in on focus.
+        className="max-h-30 min-h-11 flex-1 resize-none rounded-[1.4rem] bg-foreground/[0.06] px-4 py-2.5 text-base outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring/50"
+      />
+      <button
+        type="submit"
+        disabled={!text.trim() || sending}
+        aria-label="Enviar mensaje"
+        className="glass-tint flex size-11 shrink-0 items-center justify-center rounded-full transition-[scale,opacity] duration-300 ease-[cubic-bezier(0.34,1.45,0.5,1)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90 disabled:scale-90 disabled:opacity-40"
+      >
+        <SendHorizontal className="size-5" weight="fill" />
+      </button>
+    </form>
+  );
+});
+
+/** One conversation: bubbles + composer. `incomingFromSupport` says which side is "them". */
+function Thread({ api, incomingFromSupport, onRead, emptyText }) {
+  const [messages, setMessages] = useState(null); // null while the first load runs
+  const [error, setError] = useState(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const listRef = useRef(null);
+  const contentRef = useRef(null);
+  const stickRef = useRef(true); // keep the newest message in view
+  const lastTopRef = useRef(0);
+  const lastIdRef = useRef(0);
+  const markedRef = useRef(0);
+  const loadingOlderRef = useRef(false);
+  const firstScrollRef = useRef(true);
+  const restoreRef = useRef(null); // keeps the reading position when older messages are added on top
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const onReadRef = useRef(onRead);
+  onReadRef.current = onRead;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
+  const merge = useCallback((incoming) => {
+    setMessages((current) => {
+      const base = current ?? [];
+      const known = new Set(base.map((message) => message.id));
+      const fresh = incoming.filter((message) => !known.has(message.id));
+      return fresh.length || current === null ? [...base, ...fresh] : current;
+    });
+  }, []);
+
+  usePolling(
+    async () => {
+      try {
+        const first = lastIdRef.current === 0;
+        const data = await apiRef.current.list(lastIdRef.current || null);
+        setError(null);
+        // The cursor only moves with what the server returned (never with a message I just sent),
+        // so a reply that arrived at the same moment is not skipped.
+        if (data.length) lastIdRef.current = data[data.length - 1].id;
+        if (first) setHasOlder(data.length >= PAGE_SIZE);
+        merge(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo cargar el chat");
+        setMessages((current) => current ?? []);
+      }
+    },
+    THREAD_POLL_MS
+  );
+
+  const loadOlder = useCallback(async () => {
+    const list = listRef.current;
+    if (loadingOlderRef.current || !list) return;
+    const oldest = messagesRef.current?.[0]?.id;
+    if (!oldest) return;
+    // Reading back in time: new messages no longer pull the view down until they return.
+    stickRef.current = false;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const data = await apiRef.current.list(null, oldest);
+      setHasOlder(data.length >= PAGE_SIZE);
+      if (data.length) {
+        restoreRef.current = { height: list.scrollHeight, top: list.scrollTop };
+        setMessages((current) => {
+          const known = new Set((current ?? []).map((message) => message.id));
+          return [...data.filter((message) => !known.has(message.id)), ...(current ?? [])];
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron cargar mensajes anteriores");
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, []);
+
+  // Tell the server the incoming messages were seen (once per newest message).
+  useEffect(() => {
+    if (!messages) return;
+    const unseen = messages.filter((message) => message.fromSupport === incomingFromSupport && !message.readAt);
+    const newest = unseen.length ? unseen[unseen.length - 1].id : 0;
+    if (newest > markedRef.current && document.visibilityState === "visible") {
+      markedRef.current = newest;
+      apiRef.current
+        .markRead()
+        .then(() => onReadRef.current?.())
+        .catch(() => {});
+    }
+  }, [messages, incomingFromSupport]);
+
+  const toBottom = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = list.scrollHeight;
+    lastTopRef.current = list.scrollTop;
+  }, []);
+
+  // New messages: older ones added on top keep the reading position; otherwise follow the
+  // newest one, unless the reader scrolled up (my own message always brings me down).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !messages) return;
+    const restore = restoreRef.current;
+    if (restore) {
+      restoreRef.current = null;
+      list.scrollTop = restore.top + (list.scrollHeight - restore.height);
+      lastTopRef.current = list.scrollTop;
+      return;
+    }
+    const last = messages[messages.length - 1];
+    if (last && last.fromSupport !== incomingFromSupport) stickRef.current = true;
+    if (!stickRef.current) return;
+    if (firstScrollRef.current || prefersNoMotion()) {
+      firstScrollRef.current = false;
+      toBottom();
+    } else {
+      // New messages glide down as before; if the layout still moves, the observer below
+      // lands on the very bottom.
+      list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+    }
+  }, [messages, incomingFromSupport, toBottom]);
+
+  // The keyboard opening, the text box shrinking after sending, the sheet settling...: while
+  // following the conversation, stay at the very bottom whatever changes size.
+  useEffect(() => {
+    const list = listRef.current;
+    const content = contentRef.current;
+    if (!list || !content || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) toBottom();
+    });
+    observer.observe(list);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [toBottom]);
+
+  const send = useCallback(
+    async (body) => {
+      setError(null);
+      try {
+        const sent = await apiRef.current.send(body);
+        stickRef.current = true;
+        merge([sent]);
+        return true;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo enviar");
+        return false;
+      }
+    },
+    [merge]
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -233,25 +357,47 @@ function Thread({ api, incomingFromSupport, onRead, emptyText }) {
         ref={listRef}
         onScroll={(event) => {
           const list = event.currentTarget;
-          stickRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+          const top = list.scrollTop;
+          const nearBottom = list.scrollHeight - top - list.clientHeight < 80;
+          // Only the reader scrolling up stops the following; our own jumps never do.
+          if (nearBottom) stickRef.current = true;
+          else if (top < lastTopRef.current - 2) stickRef.current = false;
+          lastTopRef.current = top;
+          if (top < 200 && hasOlder) loadOlder();
         }}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2"
         role="log"
         aria-live="polite"
         aria-label="Mensajes"
       >
-        {messages === null ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">Cargando…</p>
-        ) : messages.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
-              <ChatDots className="size-6" weight="fill" />
-            </span>
-            <p className="text-[15px] text-muted-foreground text-balance">{emptyText}</p>
-          </div>
-        ) : (
-          rows
-        )}
+        <div ref={contentRef}>
+          {messages === null ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">Cargando…</p>
+          ) : messages.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+              <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
+                <ChatDots className="size-6" weight="fill" />
+              </span>
+              <p className="text-[15px] text-muted-foreground text-balance">{emptyText}</p>
+            </div>
+          ) : (
+            <>
+              {hasOlder && (
+                <div className="flex justify-center pb-2">
+                  <button
+                    type="button"
+                    onClick={loadOlder}
+                    disabled={loadingOlder}
+                    className="h-8 rounded-full bg-foreground/[0.06] px-3.5 text-[13px] font-medium text-primary outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground"
+                  >
+                    {loadingOlder ? "Cargando…" : "Ver mensajes anteriores"}
+                  </button>
+                </div>
+              )}
+              <MessageList messages={messages} incomingFromSupport={incomingFromSupport} />
+            </>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -260,35 +406,7 @@ function Thread({ api, incomingFromSupport, onRead, emptyText }) {
         </p>
       )}
 
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-        className="flex shrink-0 items-end gap-2 border-t border-foreground/10 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
-      >
-        <textarea
-          ref={inputRef}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={handleKeyDown}
-          rows={1}
-          maxLength={2000}
-          placeholder="Escribe un mensaje"
-          aria-label="Mensaje"
-          enterKeyHint="send"
-          // text-base (16px) on purpose: smaller text makes iOS Safari zoom in on focus.
-          className="max-h-30 min-h-11 flex-1 resize-none rounded-[1.4rem] bg-foreground/[0.06] px-4 py-2.5 text-base outline-none placeholder:text-muted-foreground focus-visible:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring/50"
-        />
-        <button
-          type="submit"
-          disabled={!text.trim() || sending}
-          aria-label="Enviar mensaje"
-          className="glass-tint flex size-11 shrink-0 items-center justify-center rounded-full transition-[scale,opacity] duration-300 ease-[cubic-bezier(0.34,1.45,0.5,1)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-90 disabled:scale-90 disabled:opacity-40"
-        >
-          <SendHorizontal className="size-5" weight="fill" />
-        </button>
-      </form>
+      <Composer onSend={send} />
     </div>
   );
 }
@@ -501,12 +619,12 @@ function SupportSheet({ open, onOpenChange, agent, onRead }) {
   }, [open, agent]);
 
   const myApi = {
-    list: (after) => listMySupportMessages(after, unauthorized),
+    list: (after, before) => listMySupportMessages(after, unauthorized, before),
     send: (body) => sendSupportMessage(body, unauthorized),
     markRead: () => markMySupportRead(unauthorized),
   };
   const withApi = (userId) => ({
-    list: (after) => listSupportMessagesWith(userId, after, unauthorized),
+    list: (after, before) => listSupportMessagesWith(userId, after, unauthorized, before),
     send: (body) => replyToSupportConversation(userId, body, unauthorized),
     markRead: () => markSupportConversationRead(userId, unauthorized),
   });
