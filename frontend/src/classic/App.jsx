@@ -17,6 +17,7 @@ import Reports from "@/classic/pages/Reports";
 import Users from "@/classic/pages/Users";
 import InterfaceChooser from "@/classic/pages/InterfaceChooser";
 import NewInterfacePromo from "@/classic/components/NewInterfacePromo";
+import { RetirementBanner, RetirementNotice } from "@/classic/components/RetirementBanner";
 import { listClients, listProducts } from "@/lib/api";
 import { fullName } from "@/lib/constants";
 
@@ -200,6 +201,7 @@ function AppContent() {
     return (
       <TooltipProvider>
         <div className="flex min-h-svh flex-col bg-background">
+          <RetirementBanner />
           <AppHeader
             title={PAGE_META.qrAccess.title}
             isDark={isDark}
@@ -215,6 +217,7 @@ function AppContent() {
           <main className="flex flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
             <MembershipQrContinuous />
           </main>
+          <RetirementNotice />
         </div>
       </TooltipProvider>
     );
@@ -228,6 +231,7 @@ function AppContent() {
           onNavigate={setCurrentPage}
         />
         <SidebarInset>
+          <RetirementBanner />
           <AppHeader
             title={currentPageMeta.title}
             isDark={isDark}
@@ -243,6 +247,7 @@ function AppContent() {
           <div className="flex flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">{renderPage()}</div>
         </SidebarInset>
         <NewInterfacePromo />
+        <RetirementNotice />
       </SidebarProvider>
     </TooltipProvider>
   );

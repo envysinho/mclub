@@ -20,7 +20,7 @@ function AppHeader({
   const userName = user?.name || user?.username || "usuario";
 
   return (
-    <header className="sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-nowrap sm:gap-3 sm:px-4">
+    <header className="sticky top-[var(--retire-bar,0px)] z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-nowrap sm:gap-3 sm:px-4">
       {showSidebarTrigger && <SidebarTrigger className="-ml-1 lg:hidden" />}
       <div className="flex min-w-0 flex-1 items-center">
         <span className="truncate font-semibold">{title}</span>

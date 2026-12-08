@@ -7,6 +7,16 @@ const PROMO_SEEN_KEY = "gym.ui-promo-seen";
 
 export const UI_MODES = { classic: "classic", next: "next" };
 
+// The classic interface is retired for good at this moment (Lima, UTC-5). From then on every
+// session opens the new interface and nothing offers a way back. The classic code stays in
+// the repository (and in the archive/classic-interface branch).
+export const CLASSIC_RETIRES_AT = Date.parse("2026-12-08T19:00:00-05:00");
+export const CLASSIC_RETIRES_LABEL = "hoy a las 7:00 p. m.";
+
+export function isClassicRetired() {
+  return Date.now() >= CLASSIC_RETIRES_AT;
+}
+
 function read(key) {
   try {
     return sessionStorage.getItem(key);
@@ -25,12 +35,14 @@ function write(key, value) {
 }
 
 export function getUiMode() {
+  if (isClassicRetired()) return UI_MODES.next;
   return read(UI_MODE_KEY) === UI_MODES.next ? UI_MODES.next : UI_MODES.classic;
 }
 
 /** Switches interface. A full reload is required so only one stylesheet is ever loaded. */
 export function switchUiMode(mode) {
-  write(UI_MODE_KEY, mode);
+  // Once the classic interface is retired, any "go back" lands on the new one.
+  write(UI_MODE_KEY, isClassicRetired() ? UI_MODES.next : mode);
   write(PROMO_SEEN_KEY, "1");
   window.location.reload();
 }

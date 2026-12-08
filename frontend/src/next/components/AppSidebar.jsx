@@ -9,7 +9,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/next/components/ui/tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { switchUiMode, UI_MODES } from "@/ui-mode";
+import { isClassicRetired, switchUiMode, UI_MODES } from "@/ui-mode";
 
 export const NAV_ITEMS = [
   { id: "dashboard", icon: Home, label: "Inicio" },
@@ -116,12 +116,14 @@ function AppSidebar({ currentPage, onNavigate }) {
           showLabels ? "px-3" : "items-center"
         )}
       >
-        <RailButton
-          icon={RotateCcw}
-          label="Interfaz clásica"
-          showLabel={showLabels}
-          onClick={() => switchUiMode(UI_MODES.classic)}
-        />
+        {!isClassicRetired() && (
+          <RailButton
+            icon={RotateCcw}
+            label="Interfaz clásica"
+            showLabel={showLabels}
+            onClick={() => switchUiMode(UI_MODES.classic)}
+          />
+        )}
         {!isMobile && (
           <RailButton
             icon={open ? PanelLeftClose : PanelLeftOpen}

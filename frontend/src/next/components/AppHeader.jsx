@@ -3,7 +3,7 @@ import { ChatDots, ChevronRight, LogOut, Moon, RotateCcw, Search, ShieldCheck, S
 import { NAV_ITEMS } from "@/next/components/AppSidebar";
 import { BOTTOM_TAB_IDS } from "@/next/components/BottomNav";
 import { cn } from "@/lib/utils";
-import { switchUiMode, UI_MODES } from "@/ui-mode";
+import { isClassicRetired, switchUiMode, UI_MODES } from "@/ui-mode";
 import { SidebarTrigger } from "@/next/components/ui/sidebar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/next/components/ui/avatar";
 
@@ -157,15 +157,17 @@ function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavi
                 </button>
               );
             })}
-            <button
-              type="button"
-              {...itemProps()}
-              onClick={() => run(() => switchUiMode(UI_MODES.classic))}
-              className={cn(menuItemClass, itemState)}
-            >
-              <RotateCcw className="size-5 shrink-0" />
-              Interfaz clásica
-            </button>
+            {!isClassicRetired() && (
+              <button
+                type="button"
+                {...itemProps()}
+                onClick={() => run(() => switchUiMode(UI_MODES.classic))}
+                className={cn(menuItemClass, itemState)}
+              >
+                <RotateCcw className="size-5 shrink-0" />
+                Interfaz clásica
+              </button>
+            )}
           </div>
         )}
 

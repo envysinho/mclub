@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import PresenceBeacon from "@/PresenceBeacon";
-import { getUiMode, switchUiMode, UI_MODES } from "@/ui-mode";
+import { getUiMode, isClassicRetired, switchUiMode, UI_MODES } from "@/ui-mode";
 
 const ClassicApp = lazy(() => import("@/classic/index.jsx"));
 const NextApp = lazy(() => import("@/next/index.jsx"));
@@ -53,7 +53,7 @@ class ErrorBoundary extends Component {
         </p>
         <button
           type="button"
-          onClick={() => switchUiMode(UI_MODES.classic)}
+          onClick={() => (isClassicRetired() ? window.location.reload() : switchUiMode(UI_MODES.classic))}
           style={{
             border: 0,
             borderRadius: 999,
@@ -64,7 +64,7 @@ class ErrorBoundary extends Component {
             cursor: "pointer",
           }}
         >
-          Volver a la interfaz clásica
+          {isClassicRetired() ? "Recargar" : "Volver a la interfaz clásica"}
         </button>
       </div>
     );

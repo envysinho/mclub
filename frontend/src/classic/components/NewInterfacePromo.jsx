@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { hasSeenUiPromo, markUiPromoSeen, switchUiMode, UI_MODES } from "@/ui-mode";
+import { CLASSIC_RETIRES_LABEL, hasSeenUiPromo, markUiPromoSeen, switchUiMode, UI_MODES } from "@/ui-mode";
 import { cn } from "@/lib/utils";
 
 /**
@@ -66,7 +66,7 @@ function NewInterfacePromo() {
           Más rápida, más clara y pensada para el celular y la tablet.
         </p>
         <p className="mt-2 text-[13px] font-medium text-balance text-neutral-500 dark:text-neutral-400">
-          La interfaz clásica dejará de estar disponible pronto.
+          La interfaz clásica dejará de estar disponible {CLASSIC_RETIRES_LABEL}
         </p>
         <button
           type="button"
