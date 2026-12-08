@@ -309,6 +309,11 @@ export async function sendHeartbeat(onUnauthorized) {
   return apiFetch("/api/presence/heartbeat", { method: "POST" }, onUnauthorized);
 }
 
+/** "I'm leaving" (tab closing). `keepalive` lets the request finish while the page unloads. */
+export async function sendOffline() {
+  return apiFetch("/api/presence/offline", { method: "POST", keepalive: true });
+}
+
 /** Only the support account may call this: [{ userId, lastSeenAt, active }]. */
 export async function getPresence(onUnauthorized) {
   return apiFetch("/api/presence", {}, onUnauthorized);

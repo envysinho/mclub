@@ -33,8 +33,8 @@ import com.example.gym.repository.UserRepository;
 @Service
 public class SupportService {
 
-    /** Someone counts as online if the app reported in during this window (the app pings about every 45 s). */
-    private static final Duration ACTIVE_WINDOW = Duration.ofMinutes(2);
+    /** Someone counts as online if the app reported in during this window (the app pings every 30 s). */
+    private static final Duration ACTIVE_WINDOW = Duration.ofSeconds(90);
 
     private final SupportMessageRepository messages;
     private final UserRepository users;
@@ -60,15 +60,26 @@ public class SupportService {
         users.touchLastSeen(user.getId(), Instant.now());
     }
 
+    /** The app is closing: show them offline now. A later heartbeat (e.g. another tab) brings them back. */
+    @Transactional
+    public void goOffline(User user) {
+        users.markOffline(user.getId(), Instant.now());
+    }
+
     @Transactional(readOnly = true)
     public List<PresenceResponse> presence(User actor) {
         requireAgent(actor);
         Instant threshold = Instant.now().minus(ACTIVE_WINDOW);
         return users.findAll().stream()
-                .map(user -> new PresenceResponse(
-                        user.getId(),
-                        user.getLastSeenAt(),
-                        user.isEnabled() && user.getLastSeenAt() != null && user.getLastSeenAt().isAfter(threshold)))
+                .map(user -> {
+                    Instant seen = user.getLastSeenAt();
+                    Instant left = user.getOfflineAt();
+                    boolean leftAfterSeen = seen != null && left != null && left.isAfter(seen);
+                    boolean active = user.isEnabled() && seen != null && seen.isAfter(threshold) && !leftAfterSeen;
+                    // "Visto hace…" counts from the moment they left, when we know it.
+                    Instant lastSeen = leftAfterSeen ? left : seen;
+                    return new PresenceResponse(user.getId(), lastSeen, active);
+                })
                 .toList();
     }
 

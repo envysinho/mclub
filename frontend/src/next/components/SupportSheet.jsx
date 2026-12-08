@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChatDots, ChevronLeft, ChevronRight, SendHorizontal } from "@/next/components/icons";
+import { ChatDots, ChevronLeft, ChevronRight, Pencil as PencilSimple, SendHorizontal } from "@/next/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/next/components/ui/avatar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/next/components/ui/sheet";
 import { prefersNoMotion } from "@/next/hooks/useMotion";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 
 const THREAD_POLL_MS = 4000;
 const INBOX_POLL_MS = 6000;
-const PRESENCE_POLL_MS = 10_000;
+const PRESENCE_POLL_MS = 5000;
 
 function initialsOf(name = "") {
   return name
@@ -294,11 +294,20 @@ function Thread({ api, incomingFromSupport, onRead, emptyText }) {
 }
 
 /** The support account's inbox: who is online (tap to write) and the conversations. */
-function Inbox({ conversations, people, presence, myId, onOpen }) {
+function Inbox({ conversations, people, presence, myId, onOpen, onNew }) {
   const online = people.filter((person) => person.id !== myId && presence[person.id]?.active);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      <button
+        type="button"
+        onClick={onNew}
+        className="mb-3 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary/12 text-[15px] font-semibold text-primary outline-none transition-transform active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <PencilSimple className="size-5" weight="bold" />
+        Nuevo mensaje
+      </button>
+
       {online.length > 0 && (
         <section aria-label="En línea ahora" className="pb-2">
           <h3 className="px-1 pb-2 text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -382,6 +391,57 @@ function Inbox({ conversations, people, presence, myId, onOpen }) {
   );
 }
 
+/** Everyone support can write to, online people first. Picking one opens (or starts) their chat. */
+function PeoplePicker({ people, presence, myId, onPick }) {
+  const list = people
+    .filter((person) => person.id !== myId && person.enabled && person.role !== "ACCESS")
+    .sort((a, b) => {
+      const onlineDiff = Number(Boolean(presence[b.id]?.active)) - Number(Boolean(presence[a.id]?.active));
+      return onlineDiff || (a.name || a.username).localeCompare(b.name || b.username, "es");
+    });
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      {list.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">Cargando…</p>
+      ) : (
+        <ul className="rounded-3xl bg-foreground/[0.04] px-3">
+          {list.map((person) => {
+            const name = person.name || person.username;
+            const status = presenceLabel(presence[person.id]);
+            return (
+              <li key={person.id} className="group/row">
+                <button
+                  type="button"
+                  onClick={() => onPick({ userId: person.id, name, username: person.username })}
+                  className="flex w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <PersonAvatar name={name} avatar={person.avatar} online={Boolean(status?.online)} className="size-11" />
+                  <span className="flex min-w-0 flex-1 items-center gap-2 border-b border-foreground/10 py-3 group-last/row:border-0">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{name}</span>
+                      <span className="block truncate text-sm text-muted-foreground">
+                        @{person.username}
+                        {status && (
+                          <span className={status.online ? "font-medium text-ios-green" : undefined}>
+                            {" · "}
+                            {status.text}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" weight="bold" />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Support chat as a glass sheet. Everyone writes to the support account; the support account
  * sees an inbox (plus who is online) and answers each person. Refreshes every few seconds
@@ -394,17 +454,21 @@ function SupportSheet({ open, onOpenChange, agent, onRead }) {
   const unauthorized = () => logoutRef.current();
 
   const [selected, setSelected] = useState(null);
+  const [picking, setPicking] = useState(false);
   const [conversations, setConversations] = useState(null);
   const [people, setPeople] = useState([]);
   const [presence, setPresence] = useState({});
   const inset = useKeyboardInset(open);
 
   useEffect(() => {
-    if (!open) setSelected(null);
+    if (!open) {
+      setSelected(null);
+      setPicking(false);
+    }
   }, [open]);
 
   // Support only: inbox, who is online, and the people (for photos) once.
-  const inboxActive = open && agent && !selected;
+  const inboxActive = open && agent && !selected && !picking;
   usePolling(
     async () => {
       try {
@@ -459,7 +523,22 @@ function SupportSheet({ open, onOpenChange, agent, onRead }) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent presentation="card" className="h-[88dvh] gap-0 overflow-hidden pb-0" style={sheetStyle}>
         <header className="flex shrink-0 items-center gap-3 px-4 pt-2 pb-3 pr-14">
-          {agent && selected ? (
+          {agent && picking && !selected ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setPicking(false)}
+                aria-label="Volver a las conversaciones"
+                className="-ml-1 flex size-9 shrink-0 items-center justify-center rounded-full text-primary outline-none transition-transform active:scale-90 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronLeft className="size-6" weight="bold" />
+              </button>
+              <div className="min-w-0">
+                <SheetTitle className="text-base font-semibold">Nuevo mensaje</SheetTitle>
+                <SheetDescription className="truncate text-xs">Elige a quién escribirle</SheetDescription>
+              </div>
+            </>
+          ) : agent && selected ? (
             <>
               <button
                 type="button"
@@ -514,13 +593,26 @@ function SupportSheet({ open, onOpenChange, agent, onRead }) {
               emptyText={`Aún no hay mensajes con ${selected.name}. Escríbele para empezar.`}
             />
           ) : (
-            <Inbox
-              conversations={conversations}
-              people={people}
-              presence={presence}
-              myId={user?.id}
-              onOpen={setSelected}
-            />
+            picking ? (
+              <PeoplePicker
+                people={people}
+                presence={presence}
+                myId={user?.id}
+                onPick={(person) => {
+                  setPicking(false);
+                  setSelected(person);
+                }}
+              />
+            ) : (
+              <Inbox
+                conversations={conversations}
+                people={people}
+                presence={presence}
+                myId={user?.id}
+                onOpen={setSelected}
+                onNew={() => setPicking(true)}
+              />
+            )
           )
         ) : (
           <Thread

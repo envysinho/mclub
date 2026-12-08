@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
-import { sendHeartbeat } from "@/lib/api";
+import { sendHeartbeat, sendOffline } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 
-// Short enough that "online" (2 min on the server) survives one missed ping.
-const PING_MS = 45_000;
+// Short enough that "online" (90 s on the server) survives one missed ping.
+const PING_MS = 30_000;
 
 /**
  * Tells the server "I'm still here" while the app is open and visible, for both interfaces.
@@ -27,12 +27,20 @@ function PresenceBeacon() {
       });
     };
 
+    // The tab is closing: tell the server so "online" ends now, not when the window runs out.
+    // Best effort (a phone may kill the page first); a reload pings again right away.
+    const leave = () => {
+      sendOffline().catch(() => {});
+    };
+
     ping();
     const timer = setInterval(ping, PING_MS);
     document.addEventListener("visibilitychange", ping);
+    window.addEventListener("pagehide", leave);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
+      window.removeEventListener("pagehide", leave);
     };
   }, [enabled]);
 

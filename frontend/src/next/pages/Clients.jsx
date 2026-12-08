@@ -219,7 +219,7 @@ function daysLeftText(client) {
 /** One line of the client's membership summary: label left, date right, optional note under it. */
 function DetailDateRow({ label, value, note, noteClass, expired = false }) {
   return (
-    <div className={cn("flex min-h-12 items-center justify-between gap-3 px-4 py-2", expired && "text-ios-red")}>
+    <div className={cn("flex min-h-12 items-center justify-between gap-3 px-4 py-2", expired && "text-muted-foreground")}>
       <span className="shrink-0 text-base">{label}</span>
       <span className="min-w-0 text-right">
         <span className={cn("block text-base tabular-nums", expired ? "font-medium" : "text-muted-foreground")}>
@@ -297,7 +297,8 @@ const MEMBERSHIP_STATE_STYLES = {
   warning: { pill: "bg-ios-orange/14 text-ios-orange", dot: "bg-ios-orange" },
   urgent: { pill: "bg-ios-red/12 text-ios-red", dot: "bg-ios-red" },
   pending: { pill: "bg-primary/12 text-primary", dot: "bg-primary" },
-  expired: { pill: "bg-foreground/6 text-ios-red", dot: "bg-ios-red" },
+  // Already over: grey on purpose, so it is never mistaken for "about to expire" (orange/red).
+  expired: { pill: "bg-foreground/6 text-muted-foreground", dot: "bg-muted-foreground/50" },
   none: { pill: "bg-foreground/6 text-muted-foreground", dot: "bg-muted-foreground/50" },
 };
 

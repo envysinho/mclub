@@ -51,6 +51,10 @@ public class User {
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
 
+    // Set when the app says "I'm leaving" (tab closed): offline right away instead of after the window.
+    @Column(name = "offline_at")
+    private Instant offlineAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -121,6 +125,10 @@ public class User {
 
     public Instant getLastSeenAt() {
         return lastSeenAt;
+    }
+
+    public Instant getOfflineAt() {
+        return offlineAt;
     }
 
     public Instant getCreatedAt() {

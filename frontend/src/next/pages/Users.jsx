@@ -157,7 +157,7 @@ function Users({ canSeePresence = false }) {
       }
     };
     load();
-    const timer = setInterval(load, 10_000);
+    const timer = setInterval(load, 5000);
     document.addEventListener("visibilitychange", load);
     return () => {
       stopped = true;

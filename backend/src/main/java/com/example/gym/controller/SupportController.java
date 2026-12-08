@@ -53,6 +53,15 @@ public class SupportController {
         supportService.heartbeat(user(authentication));
     }
 
+    @PostMapping("/presence/offline")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void offline(Authentication authentication, HttpServletRequest request) {
+        if (isImpersonated(request)) {
+            return;
+        }
+        supportService.goOffline(user(authentication));
+    }
+
     @GetMapping("/presence")
     public List<PresenceResponse> presence(Authentication authentication) {
         return supportService.presence(user(authentication));
