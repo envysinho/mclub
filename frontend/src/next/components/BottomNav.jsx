@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LayoutGrid, PackagePlus, Plus, RefreshCw, ShoppingCart, UserPlus } from "@/next/components/icons";
 import { NAV_ITEMS } from "@/next/components/AppSidebar";
 import { useAuth } from "@/contexts/AuthContext";
@@ -39,6 +40,77 @@ export const CREATE_ACTIONS = [
 const IDLE_MS = 5000;
 // Scrolling this far down tucks it at once; scrolling up brings it back (like Safari).
 const SCROLL_DELTA_PX = 48;
+// Below this width the bar must always be on screen (the desktop rail takes over from here).
+const BAR_MAX_WIDTH = 1024;
+
+/** Where the visible part of the page is, in layout-viewport coordinates. */
+function visibleArea() {
+  const vv = window.visualViewport;
+  return vv
+    ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height }
+    : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+/**
+ * Safety net for odd tablet browsers: if the bar should be showing but is not on screen
+ * (hidden by a misread media query, or anchored below the visible area), pin it with
+ * plain inline styles to the bottom of what the person actually sees.
+ */
+function useGuaranteedBar(navRef) {
+  const [pin, setPin] = useState(null);
+  const forcedRef = useRef(false);
+
+  useEffect(() => {
+    const place = () => {
+      const area = visibleArea();
+      setPin({ left: area.left, top: area.top + area.height, width: area.width });
+    };
+    const check = () => {
+      if (window.innerWidth >= BAR_MAX_WIDTH) {
+        forcedRef.current = false;
+        setPin(null);
+        return;
+      }
+      if (forcedRef.current) {
+        place();
+        return;
+      }
+      const nav = navRef.current;
+      if (!nav) return;
+      const rect = nav.getBoundingClientRect();
+      const shown = window.getComputedStyle(nav).display !== "none" && rect.height > 0;
+      let onScreen = rect.top >= -1 && rect.bottom <= window.innerHeight + 2;
+      // Below the visible area: only judged at normal zoom and with no keyboard open, so a
+      // pinch-zoom or typing on a normal phone never triggers this.
+      const vv = window.visualViewport;
+      const typing = document.activeElement?.matches?.("input, textarea, select, [contenteditable='true']");
+      if (onScreen && vv && Math.abs(vv.scale - 1) < 0.01 && !typing) {
+        onScreen = rect.bottom <= vv.offsetTop + vv.height + 2;
+      }
+      if (shown && onScreen) return;
+      forcedRef.current = true;
+      document.documentElement.dataset.barForced = "1";
+      place();
+    };
+
+    check();
+    const late = window.setTimeout(check, 800);
+    const vv = window.visualViewport;
+    window.addEventListener("resize", check);
+    window.addEventListener("orientationchange", check);
+    vv?.addEventListener("resize", check);
+    vv?.addEventListener("scroll", check);
+    return () => {
+      window.clearTimeout(late);
+      window.removeEventListener("resize", check);
+      window.removeEventListener("orientationchange", check);
+      vv?.removeEventListener("resize", check);
+      vv?.removeEventListener("scroll", check);
+    };
+  }, [navRef]);
+
+  return pin;
+}
 
 /**
  * Floating bottom navigation for phones and tablets in portrait (< lg).
@@ -55,6 +127,31 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
   const idleTimerRef = useRef(0);
 
   const pillRef = useRef(null);
+  const navRef = useRef(null);
+  const pin = useGuaranteedBar(navRef);
+  // Only used by the safety net above; normally both stay undefined and nothing changes.
+  const pinnedStyle = pin
+    ? {
+        display: "flex",
+        position: "fixed",
+        left: `${pin.left}px`,
+        top: `${pin.top}px`,
+        right: "auto",
+        bottom: "auto",
+        width: `${pin.width}px`,
+        transform: "translateY(-100%)",
+        zIndex: 40,
+      }
+    : undefined;
+  const pinnedMenuStyle = pin
+    ? {
+        display: "block",
+        top: `${pin.top}px`,
+        bottom: "auto",
+        right: `${Math.max(0, window.innerWidth - pin.left - pin.width) + 12}px`,
+        transform: `translateY(calc(-100% - ${window.innerWidth >= 640 ? "5.75rem" : "4.5rem"}))`,
+      }
+    : undefined;
   const lensRef = useRef(null);
   const tabRefs = useRef([]);
   const lastRectRef = useRef(null); // where the lens is drawn right now
@@ -276,9 +373,12 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
     else if (lensRef.current) lensRef.current.style.opacity = "0";
   };
 
-  return (
+  // Rendered straight into <body> so no ancestor can change what "fixed" is relative to.
+  return createPortal(
     <>
       <nav
+        ref={navRef}
+        style={pinnedStyle}
         aria-label="Navegación principal"
         className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-2.5 px-4 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] sm:gap-3 sm:px-3 sm:pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:hidden"
       >
@@ -377,6 +477,7 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
       <div
         aria-hidden={!createOpen}
         onClick={() => setCreateOpen(false)}
+        style={pin ? { display: "block" } : undefined}
         className={cn(
           "fixed inset-0 z-30 bg-black/10 backdrop-blur-[2px] transition-opacity duration-200 lg:hidden dark:bg-black/30",
           createOpen ? "opacity-100" : "pointer-events-none opacity-0"
@@ -386,6 +487,7 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
         ref={createMenuRef}
         role="menu"
         aria-label="Crear"
+        style={pinnedMenuStyle}
         aria-hidden={!createOpen}
         className={cn(
           "glass fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] sm:bottom-[calc(env(safe-area-inset-bottom)+5.75rem)] z-50 w-72 max-w-[calc(100vw-1.5rem)] origin-bottom-right rounded-3xl p-2 transition-[scale,opacity,translate] lg:hidden",
@@ -417,7 +519,8 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
           </button>
         ))}
       </div>
-    </>
+    </>,
+    document.body
   );
 }
 
