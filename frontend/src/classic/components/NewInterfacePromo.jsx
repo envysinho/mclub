@@ -65,6 +65,9 @@ function NewInterfacePromo() {
         <p id="new-ui-text" className="mt-2 text-[15px] text-balance text-neutral-600 dark:text-neutral-300">
           Más rápida, más clara y pensada para el celular y la tablet.
         </p>
+        <p className="mt-2 text-[13px] font-medium text-balance text-neutral-500 dark:text-neutral-400">
+          La interfaz clásica dejará de estar disponible pronto.
+        </p>
         <button
           type="button"
           data-autofocus
