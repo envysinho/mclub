@@ -1,3 +1,5 @@
+import { Clock, House, Package, Plus, QrCode, ShoppingBag, Users, Wallet } from "lucide-react";
+
 // Schematic, data-free mini previews of each interface. Fixed colors on purpose so the
 // thumbnails look the same regardless of the current light/dark theme.
 
@@ -30,36 +32,64 @@ function ClassicPreview() {
   );
 }
 
+const GLASS = {
+  background: "linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.28))",
+  backdropFilter: "blur(14px) saturate(180%)",
+  WebkitBackdropFilter: "blur(14px) saturate(180%)",
+  border: "1px solid rgb(255 255 255 / 0.65)",
+  boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 24px -12px rgb(40 20 70 / 0.35)",
+};
+
+const NEXT_CARDS = [
+  { icon: Users, label: "Activos", value: "128", color: "#248a3d" },
+  { icon: Clock, label: "Por vencer", value: "7", color: "#c93400" },
+  { icon: ShoppingBag, label: "Ventas hoy", value: "S/ 340", color: "#0066d6" },
+  { icon: Wallet, label: "Caja", value: "S/ 1.2k", color: "#8944ab" },
+];
+
 function NextPreview() {
-  const tones = ["#efeeec", "#d9dcdf", "#6f747a", "#2b2d31"];
+  // Liquid Glass look of the new interface: translucent cards and a floating glass tab bar
+  // over a soft colored backdrop.
   return (
-    <div className="flex h-full w-full gap-1.5 overflow-hidden rounded-xl p-1.5" style={{ background: "#f4f4f3" }}>
-      <div className="flex w-[12%] flex-col items-center gap-1.5 rounded-lg py-1.5" style={{ background: "#ffffff" }}>
-        <div className="size-2.5 rounded-full" style={{ background: "#2b2d31" }} />
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div key={index} className="size-2 rounded-md" style={{ background: index === 0 ? "#d7e0e8" : "#e7e7e4" }} />
+    <div
+      className="relative flex h-full w-full flex-col gap-[4%] overflow-hidden rounded-xl p-[4%] text-[#1c1c1e]"
+      style={{
+        background:
+          "radial-gradient(circle at 12% 18%, #c4a1ff 0, transparent 42%), radial-gradient(circle at 88% 22%, #8ec5ff 0, transparent 44%), radial-gradient(circle at 70% 100%, #ffb3d1 0, transparent 50%), radial-gradient(circle at 10% 95%, #9ee6c0 0, transparent 40%), #f2f2f7",
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-bold tracking-tight">Inicio</span>
+        <span className="flex size-6 items-center justify-center rounded-full text-[9px] font-semibold" style={GLASS}>
+          M
+        </span>
+      </div>
+      <div className="grid flex-1 grid-cols-2 gap-[3%]">
+        {NEXT_CARDS.map(({ icon: Icon, label, value, color }) => (
+          <div key={label} className="flex flex-col justify-between rounded-2xl px-2.5 py-2" style={GLASS}>
+            <span className="flex items-center gap-1 text-[9px] font-semibold" style={{ color }}>
+              <Icon className="size-3" strokeWidth={2.5} />
+              {label}
+            </span>
+            <span className="text-base leading-none font-bold tracking-tight tabular-nums">{value}</span>
+          </div>
         ))}
       </div>
-      <div className="flex flex-1 flex-col gap-1.5">
-        <div className="h-2 w-1/3 rounded-full" style={{ background: "#1b1c1e" }} />
-        <div className="grid grid-cols-4 gap-1">
-          {tones.map((tone) => (
-            <div key={tone} className="h-7 rounded-lg" style={{ background: tone }} />
+      <div className="flex items-center gap-1.5 pb-[1%]">
+        <div className="flex flex-1 items-center justify-around rounded-full p-1" style={GLASS}>
+          {[House, Users, Package, QrCode].map((Icon, index) => (
+            <span
+              key={index}
+              className="flex h-6 w-[22%] items-center justify-center rounded-full"
+              style={index === 0 ? { background: "rgb(137 68 171 / 0.16)", color: "#8944ab" } : { color: "#3a3a3c" }}
+            >
+              <Icon className="size-3.5" strokeWidth={2.25} />
+            </span>
           ))}
         </div>
-        <div className="flex flex-1 gap-1">
-          <div className="flex-[2] rounded-lg p-1.5" style={{ background: "#ffffff" }}>
-            {Array.from({ length: 3 }).map((_, index) => (
-              <div key={index} className="mb-1 flex items-center gap-1">
-                <div className="h-2 w-3 rounded" style={{ background: "#f0f0ee" }} />
-                <div className="h-1 flex-1 rounded-full" style={{ background: "#e7e7e4" }} />
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-1 items-center justify-center rounded-lg" style={{ background: "#ffffff" }}>
-            <div className="size-5 rounded-full" style={{ border: "3px solid #5d7286", borderRightColor: "#f0f0ee" }} />
-          </div>
-        </div>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#8944ab]" style={GLASS}>
+          <Plus className="size-4" strokeWidth={2.5} />
+        </span>
       </div>
     </div>
   );
