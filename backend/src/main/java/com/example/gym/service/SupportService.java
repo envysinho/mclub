@@ -173,16 +173,16 @@ public class SupportService {
     // --- helpers ------------------------------------------------------------------
 
     /**
-     * Oldest first. No cursor: the latest page. `beforeId`: the page just older than that
+     * Oldest first. No cursor: the latest page (30). `beforeId`: the page just older than that
      * message (scrolling up). `afterId`: everything newer (polling).
      */
     private List<SupportMessageResponse> load(Long conversationUserId, Long afterId, Long beforeId) {
         List<SupportMessage> found;
         if (beforeId != null) {
-            found = new ArrayList<>(messages.findTop50ByConversationUserIdAndIdLessThanOrderByIdDesc(conversationUserId, beforeId));
+            found = new ArrayList<>(messages.findTop30ByConversationUserIdAndIdLessThanOrderByIdDesc(conversationUserId, beforeId));
             Collections.reverse(found);
         } else if (afterId == null) {
-            found = new ArrayList<>(messages.findTop50ByConversationUserIdOrderByIdDesc(conversationUserId));
+            found = new ArrayList<>(messages.findTop30ByConversationUserIdOrderByIdDesc(conversationUserId));
             Collections.reverse(found);
         } else {
             found = messages.findTop200ByConversationUserIdAndIdGreaterThanOrderByIdAsc(conversationUserId, afterId);
