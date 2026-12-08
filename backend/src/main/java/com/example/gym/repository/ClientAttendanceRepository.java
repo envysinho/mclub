@@ -15,4 +15,6 @@ public interface ClientAttendanceRepository extends JpaRepository<ClientAttendan
     Optional<ClientAttendance> findByClientIdAndAttendanceDate(Long clientId, LocalDate attendanceDate);
 
     long countByClientId(Long clientId);
+
+    long countByRegisteredByIdAndAttendanceDateBetween(Long registeredById, LocalDate start, LocalDate end);
 }

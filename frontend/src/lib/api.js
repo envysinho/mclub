@@ -277,6 +277,15 @@ export async function updateUser(id, data, onUnauthorized) {
   );
 }
 
+/** The signed-in user's own name, phone and photo. */
+export async function updateProfile(data, onUnauthorized) {
+  return apiFetch("/api/users/me", { method: "PUT", body: JSON.stringify(data) }, onUnauthorized);
+}
+
+export async function getProfileStats(onUnauthorized) {
+  return apiFetch("/api/users/me/stats", {}, onUnauthorized);
+}
+
 export async function impersonateUser(id, onUnauthorized) {
   return apiFetch(
     `/api/users/${id}/impersonate`,

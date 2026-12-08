@@ -18,11 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.gym.dto.CreateUserRequest;
 import com.example.gym.dto.ImpersonationResponse;
+import com.example.gym.dto.ProfileStatsResponse;
+import com.example.gym.dto.UpdateProfileRequest;
 import com.example.gym.dto.UpdateUserRequest;
 import com.example.gym.dto.UpdateUserResponse;
 import com.example.gym.dto.UserResponse;
 import com.example.gym.dto.UserTokenResponse;
 import com.example.gym.entity.User;
+import com.example.gym.service.ProfileService;
 import com.example.gym.service.UserService;
 import com.example.gym.security.JwtService;
 import com.example.gym.security.UserPrincipal;
@@ -37,12 +40,29 @@ public class UserController {
 
     private final UserService userService;
     private final JwtService jwtService;
+    private final ProfileService profileService;
 
     public UserController(
             UserService userService,
-            JwtService jwtService) {
+            JwtService jwtService,
+            ProfileService profileService) {
         this.userService = userService;
         this.jwtService = jwtService;
+        this.profileService = profileService;
+    }
+
+    /** Anyone signed in can change their own name, phone and photo. */
+    @PutMapping("/me")
+    public UpdateUserResponse updateProfile(
+            @Valid @RequestBody UpdateProfileRequest request,
+            Authentication authentication) {
+        UserResponse user = profileService.update(authenticatedUser(authentication), request);
+        return new UpdateUserResponse(user, null);
+    }
+
+    @GetMapping("/me/stats")
+    public ProfileStatsResponse profileStats(Authentication authentication) {
+        return profileService.stats(authenticatedUser(authentication));
     }
 
     @GetMapping

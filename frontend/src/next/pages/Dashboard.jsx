@@ -2,10 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Hourglass,
+  MessageCircle,
+  RefreshCw,
+  ScanLine,
   Banknote,
   CreditCard,
   Loader2,
   Package,
+  QrCode,
   ShoppingCart,
   Smartphone,
   Trash2,
@@ -16,33 +24,21 @@ import {
 } from "@/next/components/icons";
 import {
   ChoiceCard,
-  DateField,
+  choiceGroupClass,
   getInitials,
   QuantityStepper,
-  SaleSection,
   SearchField,
-  Segmented,
 } from "@/next/components/sale/SaleFormParts";
-import { useIsMobile } from "@/next/hooks/use-mobile";
 import DeleteConfirmationDialog from "@/next/components/DeleteConfirmationDialog";
+import { fieldInputClass, FormDate, FormRow, FormSection, SheetIntro } from "@/next/components/ios-form";
 import MembershipQrCard from "@/next/components/MembershipQrCard";
+import { copyWithToast } from "@/next/components/Toast";
 import PageCard from "@/next/components/PageCard";
 import { Button } from "@/next/components/ui/button";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
-import {
-  Pagination,
-  PaginationButton,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/next/components/ui/pagination";
 import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetHeader,
   SheetTitle,
 } from "@/next/components/ui/sheet";
 import { Skeleton } from "@/next/components/ui/skeleton";
@@ -65,10 +61,10 @@ import {
   formatPaymentMethod,
   fullName,
   MOVEMENT_TYPE_LABELS,
-  PAYMENT_METHOD_LABELS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { isDarkTone, TONE_CLASSES } from "@/lib/tones";
+import { MovementRow, TINTS } from "@/next/components/movements";
+import { buildWhatsappReminderUrl, getMembershipDaysRemaining } from "@/lib/memberships";
 
 const EMPTY_SALE_CLIENT = {
   firstName: "",
@@ -93,14 +89,32 @@ const EMPTY_SALE_FORM = {
   client: EMPTY_SALE_CLIENT,
 };
 
-const RECENT_MOVEMENTS_PAGE_SIZE = 9;
+const RECENT_MOVEMENTS_PAGE_SIZE = 6;
 const SALE_CLIENT_LIST_LIMIT = 30;
 const SALE_CLIENT_PREVIEW_LIMIT = 5;
-const PAYMENT_METHOD_ICONS = {
-  EFECTIVO: Banknote,
-  YAPE: Smartphone,
-  MIXTO: WalletCards,
+// "Cobrar" step: what each payment method means, in plain words.
+const SALE_PAYMENT_OPTIONS = [
+  { value: "EFECTIVO", label: "Efectivo", description: "Paga todo en efectivo", icon: Banknote, tint: "bg-ios-green/14 text-ios-green" },
+  { value: "YAPE", label: "Yape", description: "Paga todo por Yape", icon: Smartphone, tint: "bg-ios-purple/12 text-ios-purple" },
+  { value: "MIXTO", label: "Yape + efectivo", description: "Una parte por Yape y el resto en efectivo", icon: WalletCards, tint: "bg-ios-teal/14 text-ios-teal" },
+];
+
+// Steps of the sale wizard; one question per screen.
+const SALE_STEPS = {
+  membership: ["type", "client", "plan", "pay"],
+  product: ["type", "product", "client", "pay"],
 };
+const SALE_STEP_TITLES = {
+  type: "¿Qué vas a vender?",
+  client: "¿Para quién es?",
+  plan: "Elige el plan",
+  product: "Elige el producto",
+  pay: "Cobrar",
+};
+
+function toCents(value) {
+  return Math.round(Number(value || 0) * 100);
+}
 
 function normalizeSearch(value) {
   return String(value ?? "")
@@ -188,70 +202,126 @@ function getMembershipDates(plan, startDate = formatDateInput(new Date())) {
   };
 }
 
-function ToneStatCard({ tone, icon: Icon, label, value, hint, progress, actionLabel, onAction }) {
-  const darkTone = isDarkTone(tone);
+const BUSINESS_TIME_ZONE = "America/Lima";
+const longDateFormatter = new Intl.DateTimeFormat("es-PE", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: BUSINESS_TIME_ZONE,
+});
+const hourFormatter = new Intl.DateTimeFormat("es-PE", {
+  hour: "numeric",
+  hour12: false,
+  timeZone: BUSINESS_TIME_ZONE,
+});
 
+function greetingFor(date) {
+  const hour = Number(hourFormatter.format(date));
+  if (hour < 12) return "Buenos días";
+  if (hour < 19) return "Buenas tardes";
+  return "Buenas noches";
+}
+
+/** Card in the style of Apple Health: colored icon + title, big value, tappable. */
+function HealthCard({ tint, icon: Icon, label, value, detail, onClick, children, className }) {
+  const colors = TINTS[tint] ?? TINTS.blue;
+  const Wrapper = onClick ? "button" : "div";
   return (
-    <div
+    <Wrapper
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
       className={cn(
-        "flex min-w-0 flex-col justify-between gap-3 rounded-3xl p-4 shadow-soft sm:min-h-44 sm:gap-4 sm:p-5",
-        TONE_CLASSES[tone]
+        "flex min-w-0 flex-col gap-3 rounded-3xl bg-card p-4 text-left text-card-foreground shadow-soft outline-none sm:p-5",
+        onClick && "transition-transform active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring",
+        className
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="text-sm font-semibold leading-snug tracking-tight sm:text-lg">{label}</h3>
-        <Icon className="size-4 shrink-0 opacity-70 sm:size-5" />
+      <div className="flex items-center gap-1.5">
+        <Icon className={cn("size-4.5 shrink-0", colors.text)} weight="fill" />
+        <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", colors.text)}>{label}</span>
+        {onClick && <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" weight="bold" />}
       </div>
-
-      <div className="space-y-3">
-        <div className="flex items-end justify-between gap-3">
-          <p className="truncate text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{value}</p>
-          {typeof progress === "number" && (
-            <span className="pb-1 text-xs font-medium tabular-nums opacity-80 sm:text-sm">{progress}%</span>
-          )}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-3xl font-bold tracking-tight tabular-nums">{value}</p>
+          {detail && <p className="mt-0.5 truncate text-sm text-muted-foreground">{detail}</p>}
         </div>
-        {typeof progress === "number" ? (
-          <div
-            className={cn("h-1.5 overflow-hidden rounded-full", darkTone ? "bg-white/20" : "bg-foreground/10")}
-            role="progressbar"
-            aria-valuenow={progress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={label}
-          >
-            <div
-              className={cn("h-full rounded-full", darkTone ? "bg-white" : "bg-primary")}
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-        ) : (
-          hint && <p className="truncate text-xs opacity-70 sm:text-sm">{hint}</p>
-        )}
+        {children}
       </div>
-
-      {onAction && (
-        <div className="flex sm:justify-end">
-          <button
-            type="button"
-            onClick={onAction}
-            className={cn(
-              "inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium shadow-xs sm:h-9 sm:w-auto sm:px-4 sm:text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              darkTone
-                ? "bg-white text-neutral-900 hover:bg-white/90"
-                : tone === 1
-                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                  : "bg-card text-foreground hover:bg-card/80"
-            )}
-          >
-            {actionLabel}
-          </button>
-        </div>
-      )}
-    </div>
+    </Wrapper>
   );
 }
 
-function ProgressRing({ value, size = 96, stroke = 10 }) {
+const EXPIRING_WINDOW_DAYS = 7;
+const EXPIRING_VISIBLE = 5;
+
+function expiringLabel(days) {
+  if (days <= 0) return "Vence hoy";
+  if (days === 1) return "Vence mañana";
+  return `Vence en ${days} días`;
+}
+
+function initials(client) {
+  return `${client.firstName?.[0] ?? ""}${client.lastName?.[0] ?? ""}`.toUpperCase();
+}
+
+/** One client whose membership ends soon: who, when, and the two things reception does about it. */
+function ExpiringRow({ client, canRenew, onRenew }) {
+  const days = getMembershipDaysRemaining(client);
+  const urgent = days <= 3;
+  const reminderUrl = buildWhatsappReminderUrl(client);
+
+  return (
+    <li className="group/row flex items-center gap-3 sm:gap-4">
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+          urgent ? TINTS.red.soft : TINTS.orange.soft
+        )}
+        aria-hidden="true"
+      >
+        {initials(client)}
+      </span>
+      <div className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{fullName(client)}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            <span className={cn("font-medium", urgent ? TINTS.red.text : TINTS.orange.text)}>
+              {expiringLabel(days)}
+            </span>
+            {client.activeMembership?.planName ? ` · ${client.activeMembership.planName}` : ""}
+          </p>
+        </div>
+        {reminderUrl && (
+          <a
+            href={reminderUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Enviar recordatorio por WhatsApp a ${fullName(client)}`}
+            title="Recordatorio por WhatsApp"
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center rounded-full transition-transform outline-none active:scale-90 focus-visible:ring-2 focus-visible:ring-ring",
+              TINTS.green.soft
+            )}
+          >
+            <MessageCircle className="size-5" weight="fill" />
+          </a>
+        )}
+        {canRenew && (
+          <button
+            type="button"
+            onClick={() => onRenew(client)}
+            className="inline-flex h-9 shrink-0 items-center rounded-full bg-primary/12 px-3.5 text-sm font-semibold text-primary transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Renovar
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function ProgressRing({ value, size = 96, stroke = 10, tint = "blue", showLabel = true }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - Math.min(100, Math.max(0, value)) / 100);
@@ -259,7 +329,7 @@ function ProgressRing({ value, size = 96, stroke = 10 }) {
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" strokeWidth={stroke} className="stroke-muted" />
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" strokeWidth={stroke} className="stroke-foreground/8" />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -269,70 +339,24 @@ function ProgressRing({ value, size = 96, stroke = 10 }) {
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="stroke-primary transition-[stroke-dashoffset] duration-700"
+          className={cn("transition-[stroke-dashoffset] duration-700", (TINTS[tint] ?? TINTS.blue).stroke)}
         />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-xl font-semibold tabular-nums">
-        {value}%
-      </span>
+      {showLabel && (
+        <span className="absolute inset-0 flex items-center justify-center text-sm font-semibold tabular-nums">
+          {value}%
+        </span>
+      )}
     </div>
   );
 }
 
-const movementTimeFormatter = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
-const movementDayFormatter = new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "short" });
-
-function MovementRow({ movement, canDeleteMovements, canViewAudit, onDelete }) {
-  const date = movement.createdAt ? new Date(movement.createdAt) : null;
-  const isValidDate = date && !Number.isNaN(date.getTime());
-  const meta = [
-    MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type,
-    movement.clientName ?? "Sin cliente",
-    formatPaymentMethod(movement),
-    canViewAudit ? `por ${movement.createdByName ?? "—"}` : null,
-  ].filter(Boolean);
-
-  return (
-    <li className="flex items-center gap-3 border-b border-border/70 py-3.5 last:border-0 sm:gap-4">
-      <div
-        className="flex w-16 shrink-0 flex-col items-center rounded-xl bg-muted px-2 py-1.5 text-center"
-        title={formatDate(movement.createdAt)}
-      >
-        <span className="text-sm font-medium tabular-nums">
-          {isValidDate ? movementTimeFormatter.format(date) : "—"}
-        </span>
-        <span className="text-[11px] text-muted-foreground">
-          {isValidDate ? movementDayFormatter.format(date).replace(".", "") : ""}
-        </span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{movement.description}</p>
-        <p className="truncate text-sm text-muted-foreground">{meta.join(" · ")}</p>
-      </div>
-      <strong className="shrink-0 text-sm font-semibold tabular-nums sm:text-base">
-        {formatCurrency(movement.amount)}
-      </strong>
-      {canDeleteMovements && (
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          aria-label={`Eliminar ${movement.description}`}
-          title="Eliminar movimiento"
-          onClick={() => onDelete(movement)}
-        >
-          <Trash2 className="size-4" />
-        </Button>
-      )}
-    </li>
-  );
-}
-
-function Dashboard({ onNavigate }) {
+function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled }) {
   const { logout, user } = useAuth();
   const [data, setData] = useState(null);
   const [clients, setClients] = useState([]);
+  const [expiringClients, setExpiringClients] = useState([]);
+  const [isExpiringLoading, setIsExpiringLoading] = useState(true);
   const [plans, setPlans] = useState([]);
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -348,11 +372,11 @@ function Dashboard({ onNavigate }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [movementPage, setMovementPage] = useState(1);
   const [isSaleFabVisible, setIsSaleFabVisible] = useState(true);
   const [saleClientSearch, setSaleClientSearch] = useState("");
   const [saleProductSearch, setSaleProductSearch] = useState("");
-  const isMobileViewport = useIsMobile();
+  const [saleStep, setSaleStep] = useState(0);
+  const [saleStepDirection, setSaleStepDirection] = useState(1);
 
   const canDeleteMovements = user?.role === "SUDO" || user?.role === "ADMIN";
   const canViewAudit = user?.role === "SUDO" || user?.role === "ADMIN";
@@ -395,40 +419,37 @@ function Dashboard({ onNavigate }) {
     }
   }, [handleUnauthorized]);
 
+  // Clients whose active membership ends within the next week, soonest first.
+  const loadExpiringClients = useCallback(async () => {
+    setIsExpiringLoading(true);
+    try {
+      const clientsData = await listClients(handleUnauthorized);
+      const expiring = clientsData
+        .filter((client) => client.active !== false && client.activeMembership?.status === "ACTIVE")
+        .map((client) => ({ client, days: getMembershipDaysRemaining(client) }))
+        .filter(({ days }) => days >= 0 && days <= EXPIRING_WINDOW_DAYS)
+        .sort((a, b) => a.days - b.days)
+        .map(({ client }) => client);
+      setExpiringClients(expiring);
+    } catch {
+      setExpiringClients([]);
+    } finally {
+      setIsExpiringLoading(false);
+    }
+  }, [handleUnauthorized]);
+
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard]);
+    loadExpiringClients();
+  }, [loadDashboard, loadExpiringClients]);
 
   const recentMovements = data?.recentMovements ?? [];
+  const firstName = (user?.name || user?.username || "").trim().split(/\s+/)[0] ?? "";
+  const canRenewMemberships = user?.role === "SUDO" || user?.role === "ADMIN" || user?.role === "USER";
+
   const activeMembershipRate = data?.totalClients
     ? Math.round(((data?.activeMemberships ?? 0) / data.totalClients) * 100)
     : 0;
-  const totalMovementPages = Math.max(
-    1,
-    Math.ceil(recentMovements.length / RECENT_MOVEMENTS_PAGE_SIZE)
-  );
-  const movementPageStart = (movementPage - 1) * RECENT_MOVEMENTS_PAGE_SIZE;
-  const paginatedRecentMovements = recentMovements.slice(
-    movementPageStart,
-    movementPageStart + RECENT_MOVEMENTS_PAGE_SIZE
-  );
-  const movementPageNumbers = Array.from(
-    { length: totalMovementPages },
-    (_, index) => index + 1
-  );
-  const visibleMovementStart = recentMovements.length ? movementPageStart + 1 : 0;
-  const visibleMovementEnd = Math.min(
-    movementPageStart + RECENT_MOVEMENTS_PAGE_SIZE,
-    recentMovements.length
-  );
-
-  useEffect(() => {
-    setMovementPage((currentPage) => Math.min(currentPage, totalMovementPages));
-  }, [totalMovementPages]);
-
-  useEffect(() => {
-    setMovementPage(1);
-  }, [data?.recentMovements?.[0]?.id]);
 
   useEffect(() => {
     if (isLoading) {
@@ -515,6 +536,7 @@ function Dashboard({ onNavigate }) {
     setSaleError(null);
     setSaleClientSearch("");
     setSaleProductSearch("");
+    setSaleStep(0);
     setShowSaleSheet(true);
 
     if (!saleOptionsLoaded && !isSaleOptionsLoading) {
@@ -522,12 +544,22 @@ function Dashboard({ onNavigate }) {
     }
   };
 
+  // "Nueva venta" from the bottom bar's "+" menu (see BottomNav): open the sheet once, then consume it.
+  useEffect(() => {
+    if (pendingAction === "sale") {
+      openSaleSheet();
+      onActionHandled?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAction]);
+
   const resetSaleForm = () => {
     setSaleForm({
       ...EMPTY_SALE_FORM,
       client: { ...EMPTY_SALE_CLIENT },
     });
     setSaleError(null);
+    setSaleStep(0);
     setShowSaleSheet(false);
   };
 
@@ -578,17 +610,79 @@ function Dashboard({ onNavigate }) {
       ? Boolean(selectedPlan) && (saleForm.clientMode === "new" || Boolean(selectedClient))
       : Boolean(selectedProduct) && POSITIVE_INTEGER_PATTERN.test(saleForm.quantity);
 
-  const paymentMethodOptions = Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => ({
-    value,
-    label,
-  }));
-  const selectedPaymentMethodOption =
-    paymentMethodOptions.find((option) => option.value === saleForm.paymentMethod) ??
-    paymentMethodOptions[0] ??
-    null;
+  const saleSteps = SALE_STEPS[saleForm.type] ?? SALE_STEPS.membership;
+  const currentSaleStep = saleSteps[saleStep] ?? "type";
+  const isLastSaleStep = saleStep === saleSteps.length - 1;
+  const isNewSaleClientValid =
+    TEXT_ONLY_VALUE_PATTERN.test(saleForm.client.firstName.trim()) &&
+    TEXT_ONLY_VALUE_PATTERN.test(saleForm.client.lastName.trim());
+  const isMixedPaymentValid =
+    saleForm.paymentMethod !== "MIXTO" ||
+    (saleForm.yapeAmount !== "" &&
+      saleForm.cashAmount !== "" &&
+      Number(saleForm.yapeAmount) >= 0 &&
+      Number(saleForm.cashAmount) >= 0 &&
+      toCents(saleForm.yapeAmount) + toCents(saleForm.cashAmount) === toCents(saleAmount));
+  const saleStepReady = {
+    type: true,
+    client:
+      saleForm.clientMode === "new"
+        ? isNewSaleClientValid
+        : saleForm.type === "product" || Boolean(selectedClient),
+    plan: Boolean(selectedPlan) && Boolean(saleForm.startDate) && Boolean(saleForm.endDate),
+    product: Boolean(selectedProduct) && POSITIVE_INTEGER_PATTERN.test(saleForm.quantity),
+    pay: isSaleReady && isMixedPaymentValid,
+  };
+  const saleClientSummary =
+    saleForm.clientMode === "new"
+      ? `${saleForm.client.firstName} ${saleForm.client.lastName}`.trim() + " (nuevo)"
+      : selectedClient
+        ? fullName(selectedClient)
+        : "Venta general";
+
+  const goToSaleStep = (index) => {
+    setSaleStepDirection(index > saleStep ? 1 : -1);
+    setSaleError(null);
+    setSaleStep(index);
+  };
+
+  const chooseSaleType = (type) => {
+    setSaleForm({
+      ...EMPTY_SALE_FORM,
+      client: { ...EMPTY_SALE_CLIENT },
+      type,
+      // Products can be a general sale (no client); memberships always need someone.
+      clientMode: type === "product" ? "existing" : "",
+    });
+    setSaleClientSearch("");
+    setSaleProductSearch("");
+    setSaleStepDirection(1);
+    setSaleError(null);
+    setSaleStep(1);
+  };
+
+  const chooseNewSaleClient = () => {
+    const dates = buildMembershipDatesForClient(null);
+    setSaleForm({
+      ...saleForm,
+      clientMode: "new",
+      clientId: "",
+      startDate: saleForm.type === "membership" ? dates.startDate : saleForm.startDate,
+      endDate: saleForm.type === "membership" ? dates.endDate : saleForm.endDate,
+    });
+  };
+
+  const handleSaleMixedYapeChange = (value) => {
+    const remaining = Math.max(0, toCents(saleAmount) - toCents(value)) / 100;
+    setSaleForm({ ...saleForm, yapeAmount: value, cashAmount: value === "" ? "" : remaining.toFixed(2) });
+  };
 
   const handleSaleSubmit = async (event) => {
     event.preventDefault();
+    if (!isLastSaleStep) {
+      if (saleStepReady[currentSaleStep]) goToSaleStep(saleStep + 1);
+      return;
+    }
     setSaleError(null);
     setIsSaleSubmitting(true);
 
@@ -624,7 +718,7 @@ function Dashboard({ onNavigate }) {
         ) {
           throw new Error("Ingresa el monto en Yape y en efectivo");
         }
-        if (yape + cash !== saleAmount) {
+        if (toCents(yape) + toCents(cash) !== toCents(saleAmount)) {
           throw new Error("La suma de Yape y efectivo debe ser igual al total");
         }
         mixedPayment = { yapeAmount: yape, cashAmount: cash };
@@ -709,11 +803,7 @@ function Dashboard({ onNavigate }) {
   };
 
   const copyMembershipToken = async (value) => {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      // ignore clipboard failures
-    }
+    await copyWithToast(value, "Token copiado");
   };
 
   const handleMembershipPlanChange = (planId) => {
@@ -755,34 +845,13 @@ function Dashboard({ onNavigate }) {
     };
   };
 
-  const handleSaleTypeChange = (type) => {
-    if (type === "membership") {
-      const dates = buildMembershipDatesForClient(selectedClient);
-      setSaleForm({
-        ...saleForm,
-        type,
-        productId: "",
-        startDate: dates.startDate,
-        endDate: dates.endDate,
-      });
-      return;
-    }
-
-    setSaleForm({
-      ...saleForm,
-      type,
-      planId: "",
-      startDate: "",
-      endDate: "",
-    });
-  };
-
   const handleExistingSaleClientChange = (clientId) => {
     const client = clients.find((currentClient) => currentClient.id === Number(clientId));
     const dates = buildMembershipDatesForClient(client);
 
     setSaleForm({
       ...saleForm,
+      clientMode: "existing",
       clientId,
       startDate: saleForm.type === "membership" ? dates.startDate : saleForm.startDate,
       endDate: saleForm.type === "membership" ? dates.endDate : saleForm.endDate,
@@ -829,15 +898,14 @@ function Dashboard({ onNavigate }) {
           }
         }}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
-          <SheetHeader className="border-b pr-12">
-            <SheetTitle>QR de membresía</SheetTitle>
-            <SheetDescription>
-              Comparte este QR con el usuario para validar su acceso en la puerta.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="px-4 pb-4 pt-1">
+        <SheetContent presentation="card">
+          <SheetIntro
+            icon={QrCode}
+            tintClass="bg-ios-indigo/12 text-ios-indigo"
+            title="QR de membresía"
+            description="Compártelo con el cliente para validar su acceso en la puerta."
+          />
+          <div className="px-4 pb-6">
             <MembershipQrCard
               membership={membershipQr}
               onCreateQrLink={(membershipId, data) =>
@@ -845,12 +913,6 @@ function Dashboard({ onNavigate }) {
               }
               onCopyToken={copyMembershipToken}
             />
-
-            <div className="mt-4 flex justify-end">
-              <Button type="button" variant="outline" onClick={() => setShowMembershipQrSheet(false)}>
-                Cerrar
-              </Button>
-            </div>
           </div>
         </SheetContent>
       </Sheet>
@@ -865,341 +927,453 @@ function Dashboard({ onNavigate }) {
           }
         }}
       >
-        <SheetContent
-          side={isMobileViewport ? "bottom" : "right"}
-          className={cn(
-            "gap-0 overflow-hidden p-0",
-            isMobileViewport
-              ? "h-[100dvh] max-h-[100dvh] border-t-0 data-[side=bottom]:data-starting-style:translate-y-full data-[side=bottom]:data-ending-style:translate-y-full"
-              : "data-[side=right]:w-full data-[side=right]:sm:max-w-lg"
-          )}
-        >
-          <SheetHeader className="shrink-0 border-b px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-4 pr-14">
-            <SheetTitle className="text-xl font-semibold tracking-tight">Nueva venta</SheetTitle>
-            <SheetDescription>Membresía o producto, en pocos pasos.</SheetDescription>
-          </SheetHeader>
+        <SheetContent presentation="card" className="h-[92dvh] gap-0 overflow-hidden pb-0">
+          {/* Navigation bar: back, step title, progress */}
+          <div className="shrink-0 px-4 pt-2 pb-3">
+            <div className="flex h-11 items-center gap-2 pr-10">
+              {saleStep > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => goToSaleStep(saleStep - 1)}
+                  className="-ml-2 flex h-10 items-center gap-0.5 rounded-full pr-3 pl-1 text-base text-primary outline-none active:opacity-60 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronLeft className="size-5" weight="bold" />
+                  Atrás
+                </button>
+              ) : (
+                <span className="text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Nueva venta
+                </span>
+              )}
+            </div>
+            <SheetTitle className="mt-1 text-2xl font-bold tracking-tight">
+              {SALE_STEP_TITLES[currentSaleStep]}
+            </SheetTitle>
+            <SheetDescription className="sr-only">
+              Paso {saleStep + 1} de {saleSteps.length}
+            </SheetDescription>
+            <div className="mt-3 flex gap-1.5" aria-hidden="true">
+              {saleSteps.map((step, index) => (
+                <span
+                  key={step}
+                  className={cn(
+                    "h-1 flex-1 rounded-full transition-colors duration-300",
+                    index <= saleStep ? "bg-primary" : "bg-foreground/10"
+                  )}
+                />
+              ))}
+            </div>
+          </div>
 
           <form onSubmit={handleSaleSubmit} className="flex min-h-0 flex-1 flex-col">
-            <div className="flex-1 space-y-7 overflow-y-auto px-5 py-5">
+            <div
+              key={currentSaleStep}
+              className={cn(
+                "flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 pt-2 pb-6 animate-in fade-in-0 duration-300",
+                saleStepDirection > 0 ? "slide-in-from-right-8" : "slide-in-from-left-8"
+              )}
+            >
               {isSaleOptionsLoading && (
-                <div className="flex items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+                <div className="flex items-center gap-2 rounded-2xl bg-card px-4 py-3 text-sm text-muted-foreground shadow-soft">
                   <Loader2 className="size-4 animate-spin" />
-                  Cargando opciones de venta...
+                  Cargando clientes, planes y productos...
                 </div>
               )}
 
-              <Segmented
-                size="lg"
-                ariaLabel="Tipo de venta"
-                value={saleForm.type}
-                onChange={handleSaleTypeChange}
-                options={[
-                  { value: "membership", label: "Membresía", icon: CreditCard },
-                  { value: "product", label: "Producto", icon: Package },
-                ]}
-              />
+              {currentSaleStep === "type" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    {
+                      type: "membership",
+                      icon: CreditCard,
+                      tint: "bg-ios-orange/14 text-ios-orange",
+                      title: "Membresía",
+                      text: "Inscribir o renovar a un cliente",
+                    },
+                    {
+                      type: "product",
+                      icon: Package,
+                      tint: "bg-ios-pink/12 text-ios-pink",
+                      title: "Producto",
+                      text: "Bebidas, suplementos y más",
+                    },
+                  ].map(({ type, icon: Icon, tint, title, text }) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => chooseSaleType(type)}
+                      className="flex items-center gap-4 rounded-3xl bg-card p-5 text-left shadow-soft transition-transform outline-none active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring sm:flex-col sm:items-start"
+                    >
+                      <span className={cn("flex size-14 shrink-0 items-center justify-center rounded-full", tint)}>
+                        <Icon className="size-7" weight="fill" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-lg font-semibold tracking-tight">{title}</span>
+                        <span className="block text-sm text-muted-foreground">{text}</span>
+                      </span>
+                      <ChevronRight className="size-5 shrink-0 text-muted-foreground/60 sm:hidden" weight="bold" />
+                    </button>
+                  ))}
+                </div>
+              )}
 
-              <SaleSection
-                step={1}
-                title="Cliente"
-                hint={saleForm.type === "product" ? "Opcional" : undefined}
-              >
-                <Segmented
-                  ariaLabel="Tipo de cliente"
-                  value={saleForm.clientMode}
-                  onChange={(mode) =>
-                    setSaleForm(
-                      mode === "new"
-                        ? { ...saleForm, clientMode: "new", clientId: "" }
-                        : { ...saleForm, clientMode: "existing", client: { ...EMPTY_SALE_CLIENT } }
-                    )
-                  }
-                  options={[
-                    { value: "new", label: "Nuevo", icon: UserPlus },
-                    { value: "existing", label: "Existente", icon: Users },
-                  ]}
-                />
-
-                {saleForm.clientMode === "existing" ? (
-                  <div className="space-y-2.5">
-                    <SearchField
-                      id="saleClientSearch"
-                      value={saleClientSearch}
-                      onChange={setSaleClientSearch}
-                      placeholder="Buscar por nombre, teléfono o DNI"
-                    />
-                    <div role="radiogroup" aria-label="Cliente" className="space-y-2">
-                      {saleForm.type === "product" && !saleClientSearch && (
+              {currentSaleStep === "client" && (
+                <>
+                  <SearchField
+                    id="saleClientSearch"
+                    value={saleClientSearch}
+                    onChange={setSaleClientSearch}
+                    placeholder="Buscar por nombre, teléfono o DNI"
+                  />
+                  <div role="radiogroup" aria-label="Cliente" className={choiceGroupClass}>
+                    {saleForm.type === "product" && !saleClientSearch && (
+                      <ChoiceCard
+                        selected={saleForm.clientMode === "existing" && !saleForm.clientId}
+                        onSelect={() => handleExistingSaleClientChange("")}
+                        title="Venta general"
+                        subtitle="Sin asociar a un cliente"
+                        leading={
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground/6 text-muted-foreground">
+                            <ShoppingCart className="size-4" />
+                          </span>
+                        }
+                      />
+                    )}
+                    {!saleClientSearch && (
+                      <ChoiceCard
+                        selected={saleForm.clientMode === "new"}
+                        onSelect={chooseNewSaleClient}
+                        title="Cliente nuevo"
+                        subtitle="Registrarlo ahora"
+                        leading={
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+                            <UserPlus className="size-4.5" weight="bold" />
+                          </span>
+                        }
+                      />
+                    )}
+                    {saleForm.clientMode === "new" && !saleClientSearch && (
+                      <div className="divide-y divide-border/60 bg-foreground/[0.02]">
+                        <FormRow label="Nombres" htmlFor="saleFirstName">
+                          <input
+                            id="saleFirstName"
+                            className={fieldInputClass}
+                            placeholder="Obligatorio"
+                            autoComplete="off"
+                            autoFocus
+                            value={saleForm.client.firstName}
+                            onChange={(event) =>
+                              setSaleForm({
+                                ...saleForm,
+                                client: { ...saleForm.client, firstName: sanitizeTextInput(event.target.value) },
+                              })
+                            }
+                          />
+                        </FormRow>
+                        <FormRow label="Apellidos" htmlFor="saleLastName">
+                          <input
+                            id="saleLastName"
+                            className={fieldInputClass}
+                            placeholder="Obligatorio"
+                            autoComplete="off"
+                            value={saleForm.client.lastName}
+                            onChange={(event) =>
+                              setSaleForm({
+                                ...saleForm,
+                                client: { ...saleForm.client, lastName: sanitizeTextInput(event.target.value) },
+                              })
+                            }
+                          />
+                        </FormRow>
+                        <FormRow label="Teléfono" htmlFor="salePhone">
+                          <input
+                            id="salePhone"
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={9}
+                            className={cn(fieldInputClass, "tabular-nums")}
+                            placeholder="Opcional"
+                            value={saleForm.client.phone}
+                            onChange={(event) =>
+                              setSaleForm({
+                                ...saleForm,
+                                client: { ...saleForm.client, phone: sanitizePhoneInput(event.target.value) },
+                              })
+                            }
+                          />
+                        </FormRow>
+                      </div>
+                    )}
+                    {visibleSaleClients.map((client) => {
+                      const membership = client.activeMembership;
+                      const subtitle =
+                        client.active === false
+                          ? "Inactivo"
+                          : membership
+                            ? `${membership.planName ?? "Membresía"} · hasta ${formatDisplayDate(dateValueToInput(membership.endDate))}`
+                            : "Sin membresía activa";
+                      return (
                         <ChoiceCard
-                          selected={!saleForm.clientId}
-                          onSelect={() => handleExistingSaleClientChange("")}
-                          title="Venta general"
-                          subtitle="Sin cliente asociado"
+                          key={client.id}
+                          selected={saleForm.clientMode === "existing" && saleForm.clientId === String(client.id)}
+                          onSelect={() => handleExistingSaleClientChange(String(client.id))}
+                          title={fullName(client)}
+                          subtitle={subtitle}
                           leading={
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                              <ShoppingCart className="size-4" />
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ios-blue/12 text-xs font-semibold text-ios-blue">
+                              {getInitials(fullName(client))}
                             </span>
                           }
                         />
-                      )}
-                      {visibleSaleClients.map((client) => {
-                        const membership = client.activeMembership;
-                        const subtitle =
-                          client.active === false
-                            ? "Inactivo"
-                            : membership
-                              ? `${membership.planName ?? "Membresía"} · hasta ${formatDisplayDate(dateValueToInput(membership.endDate))}`
-                              : "Sin membresía activa";
-                        return (
-                          <ChoiceCard
-                            key={client.id}
-                            selected={saleForm.clientId === String(client.id)}
-                            onSelect={() => handleExistingSaleClientChange(String(client.id))}
-                            title={fullName(client)}
-                            subtitle={subtitle}
-                            leading={
-                              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-tone-2 text-xs font-semibold text-tone-2-foreground">
-                                {getInitials(fullName(client))}
-                              </span>
-                            }
-                          />
-                        );
-                      })}
-                      {!isSaleOptionsLoading && visibleSaleClients.length === 0 && (
-                        <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                          {saleClientSearch ? "Ningún cliente coincide." : "Aún no hay clientes."}
-                        </p>
-                      )}
-                      {hiddenSaleClientCount > 0 && (
-                        <p className="px-1 text-xs text-muted-foreground">
-                          +{hiddenSaleClientCount} clientes más · escribe para filtrar
-                        </p>
-                      )}
-                    </div>
-                    {selectedClientActiveMembership && (
-                      <p className="rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-                        {selectedClientMembershipNotice} hasta{" "}
-                        {formatDisplayDate(selectedClientActiveMembershipEndDate)}. La nueva
-                        membresía iniciará el{" "}
-                        {formatDisplayDate(addDaysToInputDate(selectedClientActiveMembershipEndDate, 1))}.
-                      </p>
-                    )}
+                      );
+                    })}
                   </div>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="saleFirstName" className="text-xs text-muted-foreground">Nombres</Label>
-                      <Input
-                        id="saleFirstName"
-                        className="h-11 rounded-2xl"
-                        autoComplete="off"
-                        value={saleForm.client.firstName}
-                        onChange={(event) =>
-                          setSaleForm({
-                            ...saleForm,
-                            client: { ...saleForm.client, firstName: sanitizeTextInput(event.target.value) },
-                          })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="saleLastName" className="text-xs text-muted-foreground">Apellidos</Label>
-                      <Input
-                        id="saleLastName"
-                        className="h-11 rounded-2xl"
-                        autoComplete="off"
-                        value={saleForm.client.lastName}
-                        onChange={(event) =>
-                          setSaleForm({
-                            ...saleForm,
-                            client: { ...saleForm.client, lastName: sanitizeTextInput(event.target.value) },
-                          })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="salePhone" className="text-xs text-muted-foreground">
-                        Teléfono <span className="font-normal">(opcional)</span>
-                      </Label>
-                      <Input
-                        id="salePhone"
-                        className="h-11 rounded-2xl"
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={9}
-                        pattern="[0-9]{9}"
-                        title="Ingresa exactamente 9 dígitos"
-                        placeholder="9 dígitos"
-                        value={saleForm.client.phone}
-                        onChange={(event) =>
-                          setSaleForm({
-                            ...saleForm,
-                            client: { ...saleForm.client, phone: sanitizePhoneInput(event.target.value) },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-              </SaleSection>
+                  {!isSaleOptionsLoading && saleClientSearch && visibleSaleClients.length === 0 && (
+                    <p className="px-4 text-[13px] text-muted-foreground">
+                      Ningún cliente coincide. Borra la búsqueda para registrar uno nuevo.
+                    </p>
+                  )}
+                  {hiddenSaleClientCount > 0 && (
+                    <p className="px-4 text-[13px] text-muted-foreground">
+                      Hay {hiddenSaleClientCount} clientes más: escribe su nombre para encontrarlo.
+                    </p>
+                  )}
+                </>
+              )}
 
-              {saleForm.type === "membership" ? (
-                <SaleSection step={2} title="Plan">
-                  <div role="radiogroup" aria-label="Plan de membresía" className="grid gap-2 sm:grid-cols-2">
-                    {plans.map((plan) => (
-                      <ChoiceCard
-                        key={plan.id}
-                        selected={saleForm.planId === String(plan.id)}
-                        onSelect={() => handleMembershipPlanChange(String(plan.id))}
-                        title={plan.name}
-                        subtitle={`${plan.durationDays} días`}
-                        aside={formatCurrency(plan.price)}
-                      />
-                    ))}
-                    {!isSaleOptionsLoading && plans.length === 0 && (
-                      <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground sm:col-span-2">
-                        No hay planes registrados.
-                      </p>
-                    )}
-                  </div>
-                  {selectedPlan && (
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <DateField
-                        id="saleStartDate"
-                        label="Inicio"
-                        value={saleForm.startDate}
-                        onChange={handleMembershipStartDateChange}
-                      />
-                      <DateField
-                        id="saleEndDate"
-                        label="Fin"
-                        value={saleForm.endDate}
-                        onChange={(endDate) => setSaleForm({ ...saleForm, endDate })}
-                      />
+              {currentSaleStep === "plan" && (
+                <>
+                  {selectedClientActiveMembership && (
+                    <p className="rounded-2xl bg-ios-orange/14 px-4 py-3 text-sm text-ios-orange">
+                      <strong className="font-semibold">Es una renovación.</strong> {selectedClientMembershipNotice} hasta{" "}
+                      {formatDisplayDate(selectedClientActiveMembershipEndDate)}; la nueva empezará el{" "}
+                      {formatDisplayDate(addDaysToInputDate(selectedClientActiveMembershipEndDate, 1))}.
+                    </p>
+                  )}
+                  {plans.length > 0 && (
+                    <div role="radiogroup" aria-label="Plan de membresía" className={choiceGroupClass}>
+                      {plans.map((plan) => (
+                        <ChoiceCard
+                          key={plan.id}
+                          selected={saleForm.planId === String(plan.id)}
+                          onSelect={() => handleMembershipPlanChange(String(plan.id))}
+                          title={plan.name}
+                          subtitle={`${plan.durationDays} días`}
+                          aside={formatCurrency(plan.price)}
+                        />
+                      ))}
                     </div>
                   )}
-                </SaleSection>
-              ) : (
-                <SaleSection step={2} title="Producto">
+                  {!isSaleOptionsLoading && plans.length === 0 && (
+                    <p className="px-4 text-[13px] text-muted-foreground">No hay planes registrados.</p>
+                  )}
+                  {selectedPlan && (
+                    <FormSection title="Fechas" footer="Se calculan solas según el plan. Cámbialas solo si hace falta.">
+                      <FormRow label="Empieza" htmlFor="saleStartDate">
+                        <FormDate
+                          id="saleStartDate"
+                          value={saleForm.startDate}
+                          onChange={(event) => handleMembershipStartDateChange(event.target.value)}
+                        />
+                      </FormRow>
+                      <FormRow label="Termina" htmlFor="saleEndDate">
+                        <FormDate
+                          id="saleEndDate"
+                          value={saleForm.endDate}
+                          onChange={(event) => setSaleForm({ ...saleForm, endDate: event.target.value })}
+                        />
+                      </FormRow>
+                    </FormSection>
+                  )}
+                </>
+              )}
+
+              {currentSaleStep === "product" && (
+                <>
                   <SearchField
                     id="saleProductSearch"
                     value={saleProductSearch}
                     onChange={setSaleProductSearch}
                     placeholder="Buscar producto"
                   />
-                  <div role="radiogroup" aria-label="Producto" className="space-y-2">
-                    {visibleSaleProducts.map((product) => {
-                      const outOfStock = Number(product.stock) <= 0;
-                      return (
-                        <ChoiceCard
-                          key={product.id}
-                          selected={saleForm.productId === String(product.id)}
-                          disabled={outOfStock}
-                          onSelect={() =>
-                            setSaleForm({ ...saleForm, productId: String(product.id), quantity: "1" })
-                          }
-                          title={product.name}
-                          subtitle={outOfStock ? "Sin stock" : `Stock: ${product.stock}`}
-                          aside={formatCurrency(product.price)}
-                        />
-                      );
-                    })}
-                    {!isSaleOptionsLoading && visibleSaleProducts.length === 0 && (
-                      <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                        {saleProductSearch ? "Ningún producto coincide." : "No hay productos."}
-                      </p>
-                    )}
-                  </div>
+                  {visibleSaleProducts.length > 0 && (
+                    <div role="radiogroup" aria-label="Producto" className={choiceGroupClass}>
+                      {visibleSaleProducts.map((product) => {
+                        const outOfStock = Number(product.stock) <= 0;
+                        return (
+                          <ChoiceCard
+                            key={product.id}
+                            selected={saleForm.productId === String(product.id)}
+                            disabled={outOfStock}
+                            onSelect={() =>
+                              setSaleForm({ ...saleForm, productId: String(product.id), quantity: "1" })
+                            }
+                            title={product.name}
+                            subtitle={outOfStock ? "Agotado" : `${product.stock} en stock`}
+                            aside={formatCurrency(product.price)}
+                            leading={
+                              <span
+                                className={cn(
+                                  "flex size-9 shrink-0 items-center justify-center rounded-full",
+                                  outOfStock ? "bg-foreground/6 text-muted-foreground" : "bg-ios-pink/12 text-ios-pink"
+                                )}
+                              >
+                                <Package className="size-4.5" weight="fill" />
+                              </span>
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                  {!isSaleOptionsLoading && visibleSaleProducts.length === 0 && (
+                    <p className="px-4 text-[13px] text-muted-foreground">
+                      {saleProductSearch ? "Ningún producto coincide." : "No hay productos."}
+                    </p>
+                  )}
                   {selectedProduct && (
-                    <div className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 px-4 py-2.5">
-                      <span className="text-sm font-medium">Cantidad</span>
-                      <QuantityStepper
-                        value={saleForm.quantity}
-                        max={Number(selectedProduct.stock) || undefined}
-                        onChange={(quantity) => setSaleForm({ ...saleForm, quantity })}
-                      />
-                    </div>
+                    <FormSection title="Cantidad">
+                      <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-1.5">
+                        <span className="truncate text-base">{selectedProduct.name}</span>
+                        <QuantityStepper
+                          value={saleForm.quantity}
+                          max={Number(selectedProduct.stock) || undefined}
+                          onChange={(quantity) => setSaleForm({ ...saleForm, quantity })}
+                        />
+                      </div>
+                    </FormSection>
                   )}
-                </SaleSection>
+                </>
               )}
 
-              <SaleSection step={3} title="Pago">
-                <Segmented
-                  ariaLabel="Método de pago"
-                  value={saleForm.paymentMethod}
-                  onChange={(paymentMethod) => setSaleForm({ ...saleForm, paymentMethod })}
-                  options={paymentMethodOptions.map((option) => ({
-                    ...option,
-                    icon: PAYMENT_METHOD_ICONS[option.value],
-                  }))}
-                />
-                {saleForm.paymentMethod === "MIXTO" && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="saleYapeAmount" className="text-xs text-muted-foreground">En Yape</Label>
-                      <Input
-                        id="saleYapeAmount"
-                        className="h-11 rounded-2xl"
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={saleForm.yapeAmount}
-                        onChange={(event) => setSaleForm({ ...saleForm, yapeAmount: event.target.value })}
-                        required
-                      />
+              {currentSaleStep === "pay" && (
+                <>
+                  <FormSection title="Resumen">
+                    <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+                      <span className="text-base">Cliente</span>
+                      <span className="min-w-0 truncate text-right text-base text-muted-foreground">
+                        {saleClientSummary}
+                      </span>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="saleCashAmount" className="text-xs text-muted-foreground">En efectivo</Label>
-                      <Input
-                        id="saleCashAmount"
-                        className="h-11 rounded-2xl"
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={saleForm.cashAmount}
-                        onChange={(event) => setSaleForm({ ...saleForm, cashAmount: event.target.value })}
-                        required
-                      />
+                    {saleForm.type === "membership" && selectedPlan && (
+                      <>
+                        <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+                          <span className="text-base">{isMembershipRenewal ? "Renueva" : "Plan"}</span>
+                          <span className="min-w-0 truncate text-right text-base text-muted-foreground">
+                            {selectedPlan.name}
+                          </span>
+                        </div>
+                        <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+                          <span className="text-base">Vigencia</span>
+                          <span className="text-right text-base text-muted-foreground tabular-nums">
+                            {formatDisplayDate(saleForm.startDate)} – {formatDisplayDate(saleForm.endDate)}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                    {saleForm.type === "product" && selectedProduct && (
+                      <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+                        <span className="min-w-0 truncate text-base">{selectedProduct.name}</span>
+                        <span className="text-base text-muted-foreground tabular-nums">× {saleForm.quantity}</span>
+                      </div>
+                    )}
+                  </FormSection>
+
+                  <section className="space-y-1.5">
+                    <h3 className="px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
+                      ¿Cómo paga?
+                    </h3>
+                    <div role="radiogroup" aria-label="Forma de pago" className={choiceGroupClass}>
+                      {SALE_PAYMENT_OPTIONS.map((option) => {
+                        const Icon = option.icon;
+                        return (
+                          <ChoiceCard
+                            key={option.value}
+                            selected={saleForm.paymentMethod === option.value}
+                            onSelect={() =>
+                              setSaleForm({ ...saleForm, paymentMethod: option.value, yapeAmount: "", cashAmount: "" })
+                            }
+                            title={option.label}
+                            subtitle={option.description}
+                            leading={
+                              <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", option.tint)}>
+                                <Icon className="size-4.5" weight="fill" />
+                              </span>
+                            }
+                          />
+                        );
+                      })}
                     </div>
-                  </div>
-                )}
-              </SaleSection>
+                  </section>
+
+                  {saleForm.paymentMethod === "MIXTO" && (
+                    <FormSection
+                      title="Cuánto por cada uno"
+                      footer="Escribe lo que paga por Yape; el efectivo se calcula solo."
+                    >
+                      <FormRow label="Por Yape" htmlFor="saleYapeAmount">
+                        <span className="text-base text-muted-foreground">S/</span>
+                        <input
+                          id="saleYapeAmount"
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="0.01"
+                          placeholder="0.00"
+                          autoFocus
+                          className={cn(fieldInputClass, "tabular-nums")}
+                          value={saleForm.yapeAmount}
+                          onChange={(event) => handleSaleMixedYapeChange(event.target.value)}
+                        />
+                      </FormRow>
+                      <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                        <span className="text-base">En efectivo</span>
+                        <span className="text-base text-muted-foreground tabular-nums">
+                          {formatCurrency(saleForm.cashAmount || 0)}
+                        </span>
+                      </div>
+                    </FormSection>
+                  )}
+                </>
+              )}
             </div>
 
-            <div className="shrink-0 space-y-3 border-t bg-popover px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-              {saleError && (
-                <p className="text-sm text-destructive" role="alert">
-                  {saleError}
-                </p>
-              )}
-              <div className="flex items-center gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted-foreground">Total</p>
-                  <p className="truncate text-2xl font-semibold tracking-tight tabular-nums">
-                    {formatCurrency(saleAmount ?? 0)}
+            {currentSaleStep !== "type" && (
+              <div className="shrink-0 space-y-3 border-t border-border/60 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+                {saleError && (
+                  <p className="px-1 text-sm text-destructive" role="alert">
+                    {saleError}
                   </p>
-                </div>
-                <Button
-                  type="submit"
-                  size="lg"
-                  className="h-12 rounded-full px-6 text-[15px]"
-                  disabled={isSaleSubmitting || isSaleOptionsLoading || !isSaleReady}
-                >
-                  {isSaleSubmitting ? (
-                    <Loader2 className="size-4 animate-spin" />
+                )}
+                <div className="flex items-center gap-4">
+                  <div className="min-w-0 flex-1 pl-1">
+                    <p className="text-[13px] text-muted-foreground">Total</p>
+                    <p className="truncate text-2xl font-bold tracking-tight tabular-nums">
+                      {formatCurrency(saleAmount ?? 0)}
+                    </p>
+                  </div>
+                  {isLastSaleStep ? (
+                    <Button
+                      type="submit"
+                      className="h-12 rounded-2xl px-6 text-base"
+                      disabled={isSaleSubmitting || isSaleOptionsLoading || !saleStepReady.pay}
+                    >
+                      {isSaleSubmitting ? <Loader2 className="size-5 animate-spin" /> : <CheckCircle2 className="size-5" weight="fill" />}
+                      {isSaleSubmitting ? "Registrando..." : "Registrar venta"}
+                    </Button>
                   ) : (
-                    <ShoppingCart className="size-4" />
+                    <Button
+                      type="submit"
+                      className="h-12 rounded-2xl px-6 text-base"
+                      disabled={!saleStepReady[currentSaleStep]}
+                    >
+                      Continuar
+                      <ChevronRight className="size-5" weight="bold" />
+                    </Button>
                   )}
-                  {isSaleSubmitting ? "Registrando..." : "Registrar venta"}
-                </Button>
+                </div>
               </div>
-            </div>
+            )}
           </form>
         </SheetContent>
       </Sheet>
@@ -1210,60 +1384,152 @@ function Dashboard({ onNavigate }) {
         </p>
       )}
 
-      <section aria-labelledby="dashboard-summary" className="space-y-3">
-        <h2 id="dashboard-summary" className="text-xl font-semibold tracking-tight">
-          Resumen de hoy
+      <section aria-labelledby="dashboard-greeting" className="space-y-1">
+        <p className="text-sm font-semibold text-muted-foreground uppercase">
+          {longDateFormatter.format(new Date())}
+        </p>
+        <h2 id="dashboard-greeting" className="text-2xl font-bold tracking-tight sm:text-3xl">
+          {greetingFor(new Date())}
+          {firstName ? `, ${firstName}` : ""}
         </h2>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-36 rounded-3xl sm:h-44" />
-            ))
+      </section>
+
+      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+        <button
+          type="button"
+          onClick={onNavigate ? () => onNavigate("movements") : undefined}
+          className="hero-today flex min-h-44 min-w-0 flex-col justify-between gap-5 rounded-3xl p-5 text-left transition-transform outline-none active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
+        >
+          <div className="flex w-full items-center gap-2 text-sm font-semibold text-white/85">
+            <TrendingUp className="size-4.5" weight="bold" />
+            <span className="flex-1">Ingresos</span>
+            <ChevronRight className="size-4 text-white/70" weight="bold" />
+          </div>
+          <div className="min-w-0">
+            {isLoading ? (
+              <Skeleton className="h-12 w-48 rounded-xl bg-white/20" />
+            ) : (
+              <p className="truncate text-4xl font-bold tracking-tight tabular-nums xl:text-5xl">
+                {formatCurrency(data?.todayRevenue ?? 0)}
+              </p>
+            )}
+            <p className="mt-1 text-sm text-white/75">Ventas y membresías de hoy</p>
+          </div>
+        </button>
+
+        {isLoading ? (
+          <Skeleton className="h-44 rounded-3xl" />
+        ) : (
+          <HealthCard
+            className="min-h-44 justify-between"
+            tint="orange"
+            icon={Activity}
+            label="Membresías activas"
+            value={data?.activeMemberships ?? 0}
+            detail={`de ${data?.totalClients ?? 0} clientes`}
+            onClick={onNavigate ? () => onNavigate("memberships") : undefined}
+          >
+            <ProgressRing value={activeMembershipRate} size={80} stroke={10} tint="orange" />
+          </HealthCard>
+        )}
+      </div>
+
+      <section aria-labelledby="dashboard-expiring" className="space-y-2">
+        <div className="flex items-center justify-between gap-3 px-4">
+          <h2
+            id="dashboard-expiring"
+            className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+          >
+            <Hourglass className="size-3.5" weight="fill" />
+            Por vencer esta semana
+            {expiringClients.length > 0 && (
+              <span className="rounded-full bg-ios-red/12 px-1.5 text-[11px] text-ios-red tabular-nums">
+                {expiringClients.length}
+              </span>
+            )}
+          </h2>
+          {onNavigate && expiringClients.length > EXPIRING_VISIBLE && (
+            <button
+              type="button"
+              onClick={() => onNavigate("clients")}
+              className="text-sm font-medium text-primary outline-none focus-visible:underline"
+            >
+              Ver todos
+            </button>
+          )}
+        </div>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+          {isExpiringLoading ? (
+            <div className="space-y-3 py-2">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-12 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : expiringClients.length ? (
+            <ul>
+              {expiringClients.slice(0, EXPIRING_VISIBLE).map((client) => (
+                <ExpiringRow
+                  key={client.id}
+                  client={client}
+                  canRenew={canRenewMemberships}
+                  onRenew={(target) => onRenew?.(target.id)}
+                />
+              ))}
+            </ul>
           ) : (
-            <>
-              <ToneStatCard
-                tone={1}
-                icon={Users}
-                label="Clientes"
-                value={data?.totalClients ?? 0}
-                hint="Registrados en el gimnasio"
-                actionLabel="Ver clientes"
-                onAction={onNavigate ? () => onNavigate("clients") : undefined}
-              />
-              <ToneStatCard
-                tone={2}
-                icon={Activity}
-                label="Membresías activas"
-                value={data?.activeMemberships ?? 0}
-                progress={activeMembershipRate}
-                actionLabel="Ver membresías"
-                onAction={onNavigate ? () => onNavigate("memberships") : undefined}
-              />
-              <ToneStatCard
-                tone={3}
-                icon={Package}
-                label="Productos"
-                value={data?.totalProducts ?? 0}
-                hint="En catálogo"
-                actionLabel="Ver productos"
-                onAction={onNavigate ? () => onNavigate("products") : undefined}
-              />
-              <ToneStatCard
-                tone={4}
-                icon={TrendingUp}
-                label="Ingresos de hoy"
-                value={formatCurrency(data?.todayRevenue ?? 0)}
-                hint="Ventas y membresías"
-                actionLabel="Nueva venta"
-                onAction={openSaleSheet}
-              />
-            </>
+            <p className="py-4 text-sm text-muted-foreground">
+              Ninguna membresía vence en los próximos {EXPIRING_WINDOW_DAYS} días.
+            </p>
           )}
         </div>
       </section>
 
-      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-3">
-        <PageCard title="Movimientos recientes" className="lg:col-span-2">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {isLoading ? (
+          Array.from({ length: 2 }).map((_, index) => (
+            <Skeleton key={index} className="h-32 rounded-3xl" />
+          ))
+        ) : (
+          <>
+            <HealthCard
+              tint="blue"
+              icon={Users}
+              label="Clientes"
+              value={data?.totalClients ?? 0}
+              detail="Registrados"
+              onClick={onNavigate ? () => onNavigate("clients") : undefined}
+            />
+            <HealthCard
+              tint="pink"
+              icon={Package}
+              label="Productos"
+              value={data?.totalProducts ?? 0}
+              detail="En catálogo"
+              onClick={onNavigate ? () => onNavigate("products") : undefined}
+            />
+          </>
+        )}
+      </div>
+
+      <section aria-labelledby="dashboard-movements" className="space-y-2">
+        <div className="flex items-center justify-between gap-3 px-4">
+          <h2
+            id="dashboard-movements"
+            className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+          >
+            Movimientos recientes
+          </h2>
+          {onNavigate && recentMovements.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate("movements")}
+              className="text-sm font-medium text-primary outline-none focus-visible:underline"
+            >
+              Ver todos
+            </button>
+          )}
+        </div>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
           {isLoading ? (
             <div className="space-y-3">
               {Array.from({ length: 5 }).map((_, index) => (
@@ -1272,9 +1538,10 @@ function Dashboard({ onNavigate }) {
             </div>
           ) : data?.recentMovements?.length ? (
             <>
-              <ul className="-mt-1">
-                {paginatedRecentMovements.map((movement) => (
+              <ul className="-my-1">
+                {recentMovements.slice(0, RECENT_MOVEMENTS_PAGE_SIZE).map((movement) => (
                   <MovementRow
+                    compact
                     key={movement.id}
                     movement={movement}
                     canDeleteMovements={canDeleteMovements}
@@ -1286,97 +1553,14 @@ function Dashboard({ onNavigate }) {
                   />
                 ))}
               </ul>
-            {totalMovementPages > 1 && (
-              <div className="mt-4 flex flex-col items-start gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-start sm:gap-3">
-                <Pagination className="mx-0 w-auto">
-                  <PaginationContent>
-                    <PaginationItem>
-                      <PaginationPrevious
-                        disabled={movementPage === 1}
-                        onClick={() => setMovementPage((page) => Math.max(1, page - 1))}
-                      />
-                    </PaginationItem>
-                    {movementPageNumbers.map((page) => (
-                      <PaginationItem key={page}>
-                        <PaginationButton
-                          isActive={movementPage === page}
-                          aria-label={`Ir a pagina ${page}`}
-                          onClick={() => setMovementPage(page)}
-                        >
-                          {page}
-                        </PaginationButton>
-                      </PaginationItem>
-                    ))}
-                    <PaginationItem>
-                      <PaginationNext
-                        disabled={movementPage === totalMovementPages}
-                        onClick={() =>
-                          setMovementPage((page) => Math.min(totalMovementPages, page + 1))
-                        }
-                      />
-                    </PaginationItem>
-                  </PaginationContent>
-                </Pagination>
-                <p className="text-sm text-muted-foreground">
-                  Mostrando {visibleMovementStart}-{visibleMovementEnd} de{" "}
-                  {recentMovements.length}
-                </p>
-              </div>
-            )}
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
               Aún no hay movimientos registrados.
             </p>
           )}
-        </PageCard>
-
-        <div className="flex flex-col gap-4 sm:gap-5">
-          <PageCard title="Clientes activos">
-            {isLoading ? (
-              <Skeleton className="h-24 w-full rounded-xl" />
-            ) : (
-              <div className="flex items-center gap-5">
-                <ProgressRing value={activeMembershipRate} />
-                <p className="border-l pl-5 text-sm text-muted-foreground">
-                  {data?.activeMemberships ?? 0} de {data?.totalClients ?? 0} clientes tienen una
-                  membresía vigente.
-                </p>
-              </div>
-            )}
-          </PageCard>
-
-          <div className="flex items-center gap-4 rounded-3xl border border-border/70 bg-card p-5 shadow-soft">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-              <ShoppingCart className="size-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold tracking-tight">Nueva venta</p>
-              <p className="text-sm text-muted-foreground">Membresías o productos.</p>
-            </div>
-            <Button type="button" className="rounded-full px-4" onClick={openSaleSheet}>
-              Registrar
-              <ArrowRight />
-            </Button>
-          </div>
         </div>
-      </div>
-
-      <Button
-        type="button"
-        aria-label="Nueva venta"
-        title="Nueva venta"
-        className={cn(
-          "fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 h-14 rounded-full px-4 shadow-lg transition-all duration-200 sm:px-5 md:bottom-6 md:right-6 lg:hidden",
-          isSaleFabVisible
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none translate-y-2 opacity-0"
-        )}
-        onClick={openSaleSheet}
-      >
-        <ShoppingCart className="size-5" />
-        <span className="hidden sm:inline">Nueva venta</span>
-      </Button>
+      </section>
     </div>
   );
 }

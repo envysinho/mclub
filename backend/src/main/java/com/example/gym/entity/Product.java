@@ -33,6 +33,11 @@ public class Product {
     @Column
     private String description;
 
+    // Soft delete: hidden everywhere, but its sales, purchases and history stay intact.
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -83,5 +88,17 @@ public class Product {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
     }
 }

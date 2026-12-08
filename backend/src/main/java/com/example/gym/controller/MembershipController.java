@@ -162,233 +162,196 @@ public class MembershipController {
                   <link rel="preload" as="image" href="{{IMAGE_URL}}">
                   <style>
                     :root {
-                      color-scheme: light;
-                      --background: oklch(0.985 0 0);
-                      --foreground: oklch(0.145 0 0);
-                      --card: oklch(1 0 0);
-                      --card-foreground: oklch(0.145 0 0);
-                      --primary: oklch(0.205 0 0);
-                      --primary-foreground: oklch(0.985 0 0);
-                      --muted: oklch(0.97 0 0);
-                      --muted-foreground: oklch(0.556 0 0);
-                      --border: oklch(0.922 0 0);
-                      --input: oklch(0.922 0 0);
-                      --ring: oklch(0.708 0 0);
-                      --radius: 0.625rem;
-                      font-family: "Geist", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                      background: var(--background);
-                      color: var(--foreground);
+                      color-scheme: light dark;
+                      --bg: #f2f2f7;
+                      --fg: #1c1c1e;
+                      --muted: #6e6e73;
+                      --primary: #8944ab;
+                      --primary-fg: #ffffff;
+                      --glass: rgba(255, 255, 255, 0.62);
+                      --glass-border: rgba(255, 255, 255, 0.75);
+                      --chip: rgba(0, 0, 0, 0.05);
+                      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", Inter, system-ui, sans-serif;
                     }
-
-                    * {
-                      box-sizing: border-box;
+                    @media (prefers-color-scheme: dark) {
+                      :root {
+                        --bg: #000000;
+                        --fg: #f2f2f7;
+                        --muted: #a1a1a6;
+                        --primary: #bf5af2;
+                        --primary-fg: #1d0629;
+                        --glass: rgba(44, 44, 46, 0.55);
+                        --glass-border: rgba(255, 255, 255, 0.14);
+                        --chip: rgba(255, 255, 255, 0.08);
+                      }
                     }
-
-                    html {
-                      -webkit-font-smoothing: antialiased;
-                      text-rendering: geometricPrecision;
-                    }
-
+                    * { box-sizing: border-box; }
+                    html { -webkit-font-smoothing: antialiased; }
                     body {
                       min-height: 100vh;
                       margin: 0;
                       display: grid;
                       place-items: center;
-                      padding: 24px;
-                      background: var(--background);
-                      color: var(--foreground);
+                      padding: 24px 18px;
+                      background: var(--bg);
+                      color: var(--fg);
+                      overflow-x: hidden;
                     }
-
+                    /* Soft color blobs behind the glass card */
+                    body::before, body::after {
+                      content: "";
+                      position: fixed;
+                      z-index: -1;
+                      width: 22rem;
+                      height: 22rem;
+                      border-radius: 999px;
+                      filter: blur(70px);
+                      opacity: 0.55;
+                      animation: drift 10s ease-in-out infinite;
+                    }
+                    body::before { top: -6rem; left: -6rem; background: #bf5af2; }
+                    body::after { bottom: -7rem; right: -6rem; background: #0a84ff; animation-delay: -5s; }
+                    @keyframes drift {
+                      0%, 100% { transform: translate(0, 0) scale(1); }
+                      50% { transform: translate(30px, -25px) scale(1.12); }
+                    }
+                    @keyframes pop {
+                      from { opacity: 0; transform: translateY(14px) scale(0.94); }
+                      to { opacity: 1; transform: none; }
+                    }
                     main {
-                      width: min(100%, 382px);
-                      border: 1px solid var(--border);
-                      border-radius: calc(var(--radius) + 4px);
-                      padding: 24px;
-                      background: var(--card);
-                      color: var(--card-foreground);
-                      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 16px 36px rgba(0, 0, 0, 0.06);
+                      width: min(100%, 380px);
+                      padding: 28px 22px 22px;
+                      border-radius: 34px;
+                      background: var(--glass);
+                      border: 1px solid var(--glass-border);
+                      -webkit-backdrop-filter: blur(30px) saturate(180%);
+                      backdrop-filter: blur(30px) saturate(180%);
+                      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 24px 60px -20px rgba(0, 0, 0, 0.35);
                       text-align: center;
+                      animation: pop 600ms cubic-bezier(0.34, 1.3, 0.5, 1) both;
                     }
-
+                    .brand {
+                      display: inline-block;
+                      margin-bottom: 14px;
+                      padding: 5px 12px;
+                      border-radius: 999px;
+                      background: var(--chip);
+                      font-size: 12px;
+                      font-weight: 600;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: var(--muted);
+                    }
                     h1 {
                       margin: 0;
-                      font-size: clamp(20px, 6vw, 24px);
-                      line-height: 1.12;
-                      letter-spacing: 0;
+                      font-size: clamp(24px, 7vw, 28px);
+                      line-height: 1.15;
                       font-weight: 700;
-                      color: var(--foreground);
+                      letter-spacing: -0.02em;
                     }
-
-                    .client-name {
-                      display: inline;
-                    }
-
+                    .client-name { color: var(--primary); }
                     p {
                       margin: 8px auto 0;
-                      max-width: 310px;
-                      color: var(--muted-foreground);
-                      font-size: 14px;
-                      line-height: 1.5;
+                      max-width: 300px;
+                      color: var(--muted);
+                      font-size: 15px;
+                      line-height: 1.45;
                     }
-
                     .qr-frame {
-                      margin: 24px auto 20px;
-                      width: min(100%, 316px);
+                      position: relative;
+                      margin: 22px auto 20px;
+                      width: min(100%, 290px);
                       aspect-ratio: 1;
                       display: grid;
                       place-items: center;
-                      position: relative;
                       overflow: hidden;
-                      border-radius: calc(var(--radius) - 2px);
-                      border: 1px solid var(--input);
-                      background: #ffffff;
                       padding: 16px;
-                      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.02);
+                      border-radius: 28px;
+                      background: #ffffff;
+                      box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.3);
                     }
-
                     img {
                       width: 100%;
                       height: 100%;
                       object-fit: contain;
-                      transition: filter 160ms ease, opacity 160ms ease;
+                      transition: filter 400ms ease, opacity 400ms ease, transform 500ms cubic-bezier(0.34, 1.3, 0.5, 1);
                     }
-
-                    main[data-unlocked="false"] img {
-                      filter: blur(8px);
-                      opacity: 0.35;
-                    }
-
+                    main[data-unlocked="false"] img { filter: blur(10px); opacity: 0.3; transform: scale(0.96); }
                     .lock-layer {
                       position: absolute;
                       inset: 0;
                       display: grid;
                       place-items: center;
                       padding: 22px;
-                      background: rgba(255, 255, 255, 0.58);
-                      backdrop-filter: blur(1px);
-                      color: var(--foreground);
+                      background: rgba(255, 255, 255, 0.45);
+                      color: #1c1c1e;
                     }
-
-                    main[data-unlocked="true"] .lock-layer {
-                      display: none;
-                    }
-
+                    main[data-unlocked="true"] .lock-layer { display: none; }
                     .lock-content {
                       display: grid;
                       justify-items: center;
-                      gap: 8px;
-                      width: min(100%, 210px);
-                      font-size: 13px;
+                      gap: 10px;
+                      width: min(100%, 200px);
+                      font-size: 14px;
                       font-weight: 600;
                       line-height: 1.35;
-                      text-align: center;
                     }
-
                     .lock-icon {
                       display: grid;
                       place-items: center;
-                      width: 40px;
-                      height: 40px;
-                      border: 1px solid var(--border);
+                      width: 48px;
+                      height: 48px;
                       border-radius: 999px;
-                      background: var(--card);
-                      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+                      background: #ffffff;
+                      color: #8944ab;
+                      box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.3);
                     }
-
-                    .lock-icon svg {
-                      width: 20px;
-                      height: 20px;
-                    }
-
-                    .actions {
-                      display: grid;
-                      grid-template-columns: 1fr 1fr;
-                      gap: 8px;
-                    }
-
-                    a,
-                    button {
+                    .lock-icon svg { width: 22px; height: 22px; }
+                    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+                    a, button {
                       display: inline-flex;
                       align-items: center;
                       justify-content: center;
-                      min-height: 42px;
+                      min-height: 48px;
                       width: 100%;
-                      border: 1px solid var(--primary);
-                      border-radius: var(--radius);
+                      border: 0;
+                      border-radius: 999px;
                       background: var(--primary);
-                      color: var(--primary-foreground);
+                      color: var(--primary-fg);
                       text-decoration: none;
+                      font: inherit;
+                      font-size: 15px;
                       font-weight: 600;
-                      font-size: 13px;
-                      font-family: inherit;
-                      transition: opacity 120ms ease, transform 120ms ease;
                       cursor: pointer;
+                      transition: transform 250ms cubic-bezier(0.34, 1.45, 0.5, 1), opacity 150ms ease;
                     }
-
                     .secondary {
-                      border-color: var(--border);
-                      background: var(--card);
-                      color: var(--foreground);
-                      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+                      background: var(--chip);
+                      color: var(--fg);
                     }
-
-                    a:focus-visible,
-                    button:focus-visible {
-                      outline: 2px solid var(--ring);
-                      outline-offset: 2px;
-                    }
-
-                    a:hover,
-                    button:hover {
-                      opacity: 0.9;
-                    }
-
-                    a:active,
-                    button:active {
-                      transform: translateY(1px);
-                    }
-
-                    button:disabled {
-                      opacity: 0.5;
-                      cursor: not-allowed;
-                    }
-
-                    button:disabled:active {
-                      transform: none;
-                    }
-
+                    a:active, button:active { transform: scale(0.95); }
+                    a:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+                    button:disabled { opacity: 0.4; cursor: not-allowed; }
+                    button:disabled:active { transform: none; }
                     .notice {
-                      margin: 12px auto 0;
-                      width: min(100%, 280px);
-                      border: 1px solid var(--border);
-                      border-radius: var(--radius);
-                      padding: 10px 12px;
-                      background: var(--muted);
-                      color: var(--muted-foreground);
-                      font-size: 12px;
-                      line-height: 1.45;
-                      text-align: center;
+                      display: inline-block;
+                      margin-top: 16px;
+                      padding: 8px 14px;
+                      border-radius: 999px;
+                      background: var(--chip);
+                      font-size: 12.5px;
+                      color: var(--muted);
                     }
-
-                    @media (max-width: 420px) {
-                      main {
-                        padding: 20px;
-                        width: min(100%, 360px);
-                      }
-
-                      .qr-frame {
-                        width: min(100%, 314px);
-                        padding: 14px;
-                      }
-
-                      .actions {
-                        grid-template-columns: 1fr;
-                      }
+                    @media (prefers-reduced-motion: reduce) {
+                      body::before, body::after, main { animation: none; }
                     }
+                    @media (max-width: 360px) { .actions { grid-template-columns: 1fr; } }
                   </style>
                 </head>
                 <body>
                   <main id="qr-card" data-unlocked="false">
+                    <span class="brand">M Club Gym</span>
                     <h1>Bienvenido(a) <span class="client-name">{{CLIENT_NAME}}</span></h1>
                     <p id="qr-instruction">Lee las reglas para obtener tu QR.</p>
                     <div class="qr-frame">
@@ -452,19 +415,19 @@ public class MembershipController {
                   <style>
                     :root {
                       color-scheme: light;
-                      --background: oklch(0.985 0 0);
-                      --foreground: oklch(0.145 0 0);
-                      --card: oklch(1 0 0);
-                      --card-foreground: oklch(0.145 0 0);
-                      --muted: oklch(0.97 0 0);
-                      --muted-foreground: oklch(0.556 0 0);
-                      --border: oklch(0.922 0 0);
-                      --input: oklch(0.922 0 0);
-                      --primary: oklch(0.205 0 0);
-                      --primary-foreground: oklch(0.985 0 0);
-                      --ring: oklch(0.708 0 0);
-                      --radius: 0.625rem;
-                      font-family: "Geist", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                      --background: #f2f2f7;
+                      --foreground: #1c1c1e;
+                      --card: #ffffff;
+                      --card-foreground: #1c1c1e;
+                      --muted: #f2f2f7;
+                      --muted-foreground: #6e6e73;
+                      --border: rgba(0, 0, 0, 0.06);
+                      --input: rgba(0, 0, 0, 0.08);
+                      --primary: #8944ab;
+                      --primary-foreground: #ffffff;
+                      --ring: #d2a6ea;
+                      --radius: 1.1rem;
+                      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", Inter, system-ui, sans-serif;
                     }
 
                     * {

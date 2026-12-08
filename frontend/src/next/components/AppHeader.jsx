@@ -1,14 +1,11 @@
-import { ChevronDown, LogOut, Moon, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight, LogOut, Moon, RotateCcw, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
+import { NAV_ITEMS } from "@/next/components/AppSidebar";
+import { BOTTOM_TAB_IDS } from "@/next/components/BottomNav";
+import { cn } from "@/lib/utils";
+import { switchUiMode, UI_MODES } from "@/ui-mode";
 import { SidebarTrigger } from "@/next/components/ui/sidebar";
-import { Avatar, AvatarFallback } from "@/next/components/ui/avatar";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/next/components/ui/dropdown-menu";
-import { getRoleLabel } from "@/lib/roles";
+import { Avatar, AvatarFallback, AvatarImage } from "@/next/components/ui/avatar";
 
 function getInitials(name = "") {
   return name
@@ -20,8 +17,169 @@ function getInitials(name = "") {
     .toUpperCase();
 }
 
+// Floating glass control (same material as the bottom bar).
 const iconButtonClass =
-  "inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "glass inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+// Menu rows: a plain icon and the label, like the "+" menu of the bottom bar.
+const menuItemClass =
+  "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] text-foreground transition-[opacity,translate,background-color] duration-300 outline-none focus-visible:bg-black/5 active:bg-black/5 dark:focus-visible:bg-white/10 dark:active:bg-white/10";
+
+/**
+ * Avatar button + glass menu that grows out of it (same spring and stagger as the
+ * bottom bar's "+" menu). Below lg it also lists the sections that are not in the bar.
+ */
+function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavigate, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    menuRef.current?.querySelector("button")?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  const run = (action) => {
+    setOpen(false);
+    action?.();
+  };
+
+  let itemIndex = 0;
+  // Each row enters a little after the previous one.
+  const itemProps = () => {
+    const index = itemIndex++;
+    return {
+      role: "menuitem",
+      tabIndex: open ? 0 : -1,
+      style: { transitionDelay: open ? `${60 + index * 30}ms` : "0ms" },
+    };
+  };
+  const itemState = open ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0";
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="Menú de usuario"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          "relative z-50 flex shrink-0 items-center rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.45,0.5,1)] outline-none active:scale-90 focus-visible:ring-2 focus-visible:ring-ring",
+          open && "scale-95"
+        )}
+      >
+        <Avatar className="size-11">
+          {avatar && <AvatarImage src={avatar} alt="" />}
+          <AvatarFallback className="bg-tone-2 text-sm font-medium text-tone-2-foreground">
+            {getInitials(userName)}
+          </AvatarFallback>
+        </Avatar>
+      </button>
+
+      {/* Kept mounted so it can animate in and out. */}
+      <div
+        aria-hidden={!open}
+        onClick={() => setOpen(false)}
+        className={cn(
+          "fixed inset-0 z-40 bg-black/10 backdrop-blur-[2px] transition-opacity duration-200 dark:bg-black/30",
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        )}
+      />
+      <div
+        ref={menuRef}
+        role="menu"
+        aria-label="Menú de usuario"
+        aria-hidden={!open}
+        className={cn(
+          "glass fixed top-[4.25rem] right-4 z-50 max-h-[calc(100dvh-5.5rem)] w-64 max-w-[calc(100vw-2rem)] origin-top-right overflow-y-auto overscroll-contain rounded-[1.6rem] p-1.5 transition-[scale,opacity,translate] sm:top-[4.75rem] sm:right-6 lg:right-8",
+          open
+            ? "translate-y-0 scale-100 opacity-100 duration-[420ms] ease-[cubic-bezier(0.34,1.3,0.5,1)]"
+            : "pointer-events-none -translate-y-3 scale-[0.4] opacity-0 duration-200 ease-in"
+        )}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={open ? 0 : -1}
+          disabled={!onNavigate}
+          onClick={() => run(() => onNavigate?.("profile"))}
+          aria-label={`Ver perfil de ${userName}`}
+          className={cn(
+            "flex w-full items-center gap-3 rounded-xl px-2.5 pt-1.5 pb-2 text-left transition-[opacity,translate,background-color] duration-300 outline-none focus-visible:bg-black/5 active:bg-black/5 disabled:cursor-default dark:focus-visible:bg-white/10 dark:active:bg-white/10",
+            itemState
+          )}
+          style={{ transitionDelay: open ? "40ms" : "0ms" }}
+        >
+          <Avatar className="size-10">
+            {avatar && <AvatarImage src={avatar} alt="" />}
+            <AvatarFallback className="bg-tone-2 text-sm font-medium text-tone-2-foreground">
+              {getInitials(userName)}
+            </AvatarFallback>
+          </Avatar>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[15px] font-semibold text-foreground">{userName}</span>
+            {subtitle && <span className="truncate text-xs text-muted-foreground">{subtitle}</span>}
+          </span>
+          {onNavigate && <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground/70" weight="bold" />}
+        </button>
+
+        {sections.length > 0 && (
+          <div className="border-t border-foreground/10 pt-1">
+            {sections.map(({ id, icon: Icon, label }) => {
+              const isCurrent = currentPage === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  {...itemProps()}
+                  aria-current={isCurrent ? "page" : undefined}
+                  onClick={() => run(() => onNavigate(id))}
+                  className={cn(menuItemClass, itemState, isCurrent && "font-semibold text-primary")}
+                >
+                  <Icon className="size-5 shrink-0" weight={isCurrent ? "fill" : "regular"} />
+                  {label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              {...itemProps()}
+              onClick={() => run(() => switchUiMode(UI_MODES.classic))}
+              className={cn(menuItemClass, itemState)}
+            >
+              <RotateCcw className="size-5 shrink-0" />
+              Interfaz clásica
+            </button>
+          </div>
+        )}
+
+        {onLogout && (
+          <div className="mt-1 border-t border-foreground/10 pt-1">
+            <button
+              type="button"
+              {...itemProps()}
+              onClick={() => run(onLogout)}
+              className={cn(menuItemClass, itemState, "text-ios-red")}
+            >
+              <LogOut className="size-5 shrink-0" />
+              Cerrar sesión
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
 
 function AppHeader({
   title,
@@ -36,48 +194,63 @@ function AppHeader({
   user,
   onLogout,
   onStopImpersonation,
+  currentPage,
+  onNavigate,
 }) {
   const impersonatorName = impersonator?.name || impersonator?.username || "sudo";
   const userName = user?.name || user?.username || "usuario";
-  const roleLabel = user ? getRoleLabel(user.role) : "";
+  // Below lg the sidebar is replaced by the bottom bar; the sections that don't fit
+  // in the bar are reachable from this menu.
+  const menuSections = onNavigate
+    ? NAV_ITEMS.filter(
+        (item) => !BOTTOM_TAB_IDS.includes(item.id) && (!item.roles || item.roles.includes(user?.role))
+      )
+    : [];
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 lg:px-8">
+    <header className="flex shrink-0 items-center gap-2 px-4 pt-4 pb-2 sm:gap-3 sm:px-6 sm:pt-6 lg:px-8">
+      {/* No visible page title (product decision): keep it for screen readers. */}
+      <h1 className="sr-only">{title}</h1>
+
       {showSidebarTrigger && (
-        <SidebarTrigger className="-ml-1 size-10 rounded-full border bg-card shadow-xs lg:hidden" />
+        <SidebarTrigger className="-ml-1 size-11 rounded-full border bg-card shadow-xs lg:hidden" />
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <h1 className="truncate text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">{title}</h1>
-      </div>
+      {showSearch && (
+        // iOS-style search field: takes the row; theme + profile sit at its right.
+        // text-base (16px) on purpose: smaller text makes iOS Safari zoom in on focus.
+        <div role="search" className="relative min-w-0 flex-1 lg:max-w-[calc(50%-15rem)]">
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={searchValue}
+            onChange={(event) => onSearchChange?.(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onSearchChange?.("");
+            }}
+            placeholder="Buscar cliente o producto"
+            aria-label="Buscar cliente o producto"
+            enterKeyHint="search"
+            className="h-11 w-full rounded-2xl bg-foreground/[0.06] pr-11 pl-11 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchValue && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => onSearchChange?.("")}
+              className="absolute top-1/2 right-3 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full bg-muted-foreground/40 text-background transition-transform active:scale-90"
+            >
+              <X className="size-3.5" weight="bold" />
+            </button>
+          )}
+        </div>
+      )}
+      {!showSearch && <div className="flex-1" />}
 
-      <div className="ml-auto flex items-center gap-2">
-        {showSearch && (
-          <div className="relative hidden md:block md:w-64 xl:w-80">
-            <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={searchValue}
-              onChange={(event) => onSearchChange?.(event.target.value)}
-              placeholder="Buscar cliente o producto"
-              aria-label="Buscar cliente o producto"
-              className="h-10 w-full rounded-full border border-border bg-card pr-10 pl-10 text-sm shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 [&::-webkit-search-cancel-button]:hidden"
-            />
-            {searchValue && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda"
-                onClick={() => onSearchChange?.("")}
-                className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
-          </div>
-        )}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
 
         {isImpersonating && (
-          <div className="flex h-10 items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/10 pr-1 pl-3 text-xs text-amber-700 dark:text-amber-200">
+          <div className="flex h-11 shrink-0 items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/10 pr-1 pl-3 text-xs text-amber-700 dark:text-amber-200">
             <ShieldCheck className="size-4 shrink-0" />
             <span className="hidden max-w-48 truncate sm:inline">
               {impersonatorName} como {userName}
@@ -101,60 +274,22 @@ function AppHeader({
           onClick={onToggleTheme}
           className={iconButtonClass}
         >
-          {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {isDark ? <Sun className="size-5" /> : <Moon className="size-5" />}
         </button>
 
         {user && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              className="flex items-center gap-1.5 rounded-full p-0.5 pr-2 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="Menú de usuario"
-            >
-              <Avatar className="size-10">
-                <AvatarFallback className="bg-tone-2 text-sm font-medium text-tone-2-foreground">
-                  {getInitials(userName)}
-                </AvatarFallback>
-              </Avatar>
-              <ChevronDown className="size-4 text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="w-56 rounded-2xl p-1.5">
-              <div className="px-2 py-1.5">
-                <div className="truncate text-sm font-medium text-foreground">{userName}</div>
-                <div className="truncate text-xs font-normal text-muted-foreground">
-                  {[user.username && `@${user.username}`, roleLabel].filter(Boolean).join(" · ")}
-                </div>
-              </div>
-              {onLogout && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={onLogout}
-                    className="rounded-xl px-2 py-1.5"
-                  >
-                    <LogOut className="size-4" />
-                    Cerrar sesión
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ProfileMenu
+            userName={userName}
+            subtitle={user.username ? `@${user.username}` : ""}
+            avatar={user.avatar}
+            sections={menuSections}
+            currentPage={currentPage}
+            onNavigate={onNavigate}
+            onLogout={onLogout}
+          />
         )}
       </div>
 
-      {showSearch && (
-        <div className="relative w-full md:hidden">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            value={searchValue}
-            onChange={(event) => onSearchChange?.(event.target.value)}
-            placeholder="Buscar cliente o producto"
-            aria-label="Buscar cliente o producto"
-            className="h-10 w-full rounded-full border border-border bg-card pr-4 pl-10 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-          />
-        </div>
-      )}
     </header>
   );
 }

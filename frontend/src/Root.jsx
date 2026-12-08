@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { getUiMode, UI_MODES } from "@/ui-mode";
+import { getUiMode, switchUiMode, UI_MODES } from "@/ui-mode";
 
 const ClassicApp = lazy(() => import("@/classic/index.jsx"));
 const NextApp = lazy(() => import("@/next/index.jsx"));
@@ -14,27 +14,60 @@ function readTheme() {
   }
 }
 
-// Loader shown while an interface chunk downloads or while switching interfaces.
+// Loader shown while an interface chunk downloads or while switching interfaces: a bar that fills.
 // Its styles live in index.html (`.boot-*`) so it works before any interface stylesheet loads.
 function LoadingScreen() {
   return (
     <div className="boot-loader" data-theme={readTheme()} role="status" aria-label="Cargando">
-      <div className="boot-lift" aria-hidden="true">
-        <svg className="boot-dumbbell" viewBox="0 0 96 36" fill="currentColor">
-          <rect x="4" y="9" width="7" height="18" rx="2.5" />
-          <rect x="12" y="3" width="9" height="30" rx="3" />
-          <rect x="21" y="15" width="54" height="6" rx="3" />
-          <rect x="75" y="3" width="9" height="30" rx="3" />
-          <rect x="85" y="9" width="7" height="18" rx="2.5" />
-        </svg>
-        <div className="boot-shadow" />
-      </div>
       <div className="boot-brand">M Club Gym</div>
       <div className="boot-bar">
         <div className="boot-bar-fill" />
       </div>
     </div>
   );
+}
+
+/** Instead of a blank page when something breaks: show the error and a way back to the classic interface. */
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("Error en la interfaz", error, info?.componentStack);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="boot-loader" data-theme={readTheme()} role="alert" style={{ padding: 24, textAlign: "center" }}>
+        <div className="boot-brand">Algo salió mal</div>
+        <p style={{ maxWidth: 420, margin: 0, fontSize: 14, color: "var(--boot-muted)", wordBreak: "break-word" }}>
+          {String(this.state.error?.message ?? this.state.error)}
+        </p>
+        <button
+          type="button"
+          onClick={() => switchUiMode(UI_MODES.classic)}
+          style={{
+            border: 0,
+            borderRadius: 999,
+            padding: "10px 18px",
+            background: "var(--boot-fill)",
+            color: "#fff",
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Volver a la interfaz clásica
+        </button>
+      </div>
+    );
+  }
 }
 
 // Each interface ships its own global stylesheet (tokens, base styles). Once one has been
@@ -59,9 +92,11 @@ function Root() {
   mountedStyles = target;
 
   return (
-    <Suspense fallback={<LoadingScreen />}>
-      {!isAuthenticated ? <Login /> : target === UI_MODES.next ? <NextApp /> : <ClassicApp />}
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<LoadingScreen />}>
+        {!isAuthenticated ? <Login /> : target === UI_MODES.next ? <NextApp /> : <ClassicApp />}
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

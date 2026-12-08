@@ -50,7 +50,7 @@ public class InventoryService {
         Instant start = selectedMonth.atDay(1).atStartOfDay(zone).toInstant();
         Instant end = selectedMonth.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant();
 
-        List<Product> products = productRepository.findAll();
+        List<Product> products = productRepository.findExistingSince(start);
         List<StockMovement> monthMovements = stockMovementRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
         List<StockMovement> movementsSinceStart = stockMovementRepository.findByCreatedAtGreaterThanEqual(start);
 
@@ -125,6 +125,14 @@ public class InventoryService {
     @Transactional
     public void recordSale(Product product, int quantity) {
         saveMovement(product, StockMovementType.SALE, -Math.abs(quantity), "Venta de producto");
+    }
+
+    /** Units of a deleted sale coming back to stock. */
+    @Transactional
+    public void recordSaleReversal(Product product, int quantity) {
+        if (quantity > 0) {
+            saveMovement(product, StockMovementType.ADJUSTMENT, quantity, "Venta eliminada");
+        }
     }
 
     @Transactional
@@ -289,6 +297,7 @@ public class InventoryService {
 
     private Product getProductOrThrow(Long id) {
         return productRepository.findById(id)
+                .filter(product -> !product.isDeleted())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
     }
 

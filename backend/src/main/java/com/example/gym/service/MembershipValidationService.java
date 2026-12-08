@@ -47,6 +47,7 @@ public class MembershipValidationService {
         membershipStatusService.refreshExpiredMemberships();
 
         Client client = clientRepository.findById(request.clientId())
+                .filter(found -> !found.isDeleted())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente no encontrado"));
 
         if (!client.isActive()) {

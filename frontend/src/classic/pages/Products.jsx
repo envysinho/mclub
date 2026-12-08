@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { normalizeSearch } from "@/lib/search";
 import { LayoutGrid, List, PackagePlus, Pencil, Trash2 } from "lucide-react";
 import DeleteConfirmationDialog from "@/classic/components/DeleteConfirmationDialog";
 import PageCard from "@/classic/components/PageCard";
@@ -316,7 +317,7 @@ function Products({ searchQuery = "" }) {
   );
 
   const filteredProducts = useMemo(() => {
-    const normalizedSearch = searchQuery.trim().toLocaleLowerCase("es");
+    const normalizedSearch = normalizeSearch(searchQuery.trim());
 
     if (!normalizedSearch) {
       return products;
@@ -330,7 +331,7 @@ function Products({ searchQuery = "" }) {
         product.stock,
       ]
         .filter((value) => value !== null && value !== undefined)
-        .some((value) => String(value).toLocaleLowerCase("es").includes(normalizedSearch))
+        .some((value) => normalizeSearch(value).includes(normalizedSearch))
     );
   }, [products, searchQuery]);
 

@@ -47,10 +47,13 @@ function InterfaceChooser() {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="font-semibold">Nueva</h3>
-              <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                Recomendada
+              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                Beta
               </span>
             </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Todavía está en prueba: si algo no funciona, vuelve a la clásica desde el menú de tu perfil.
+            </p>
             <ul className="mt-2 space-y-1.5">
               {NEW_INTERFACE_HIGHLIGHTS.map((item) => (
                 <li key={item} className="flex items-start gap-2 text-sm text-muted-foreground">

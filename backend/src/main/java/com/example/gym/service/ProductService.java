@@ -50,7 +50,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public List<ProductResponse> findAll() {
-        return productRepository.findAll().stream()
+        return productRepository.findByDeletedAtIsNull().stream()
                 .map(ProductResponse::from)
                 .toList();
     }
@@ -97,14 +97,10 @@ public class ProductService {
     @Transactional
     public void delete(Long id) {
         Product product = getProductOrThrow(id);
-        List<Long> stockMovementIds = stockMovementRepository.findIdsByProductId(id);
-        if (!stockMovementIds.isEmpty()) {
-            expenseRepository.deleteByStockMovementIdIn(stockMovementIds);
-        }
-        expenseRepository.deleteByProductId(id);
-        stockMovementRepository.deleteByProductId(id);
-        movementRepository.deleteByTypeAndReferenceId(MovementType.PRODUCT_SALE, id);
-        productRepository.delete(product);
+        // Soft delete: hidden from the catalog, but its sales, purchases and stock history stay
+        // so past reports, the cash register and inventory don't change.
+        product.setDeletedAt(java.time.Instant.now());
+        productRepository.save(product);
     }
 
     @Transactional
@@ -173,6 +169,7 @@ public class ProductService {
 
     private Product getProductOrThrow(Long id) {
         return productRepository.findById(id)
+                .filter(product -> !product.isDeleted())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
     }
 

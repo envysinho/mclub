@@ -53,7 +53,8 @@ function startsInTheFuture(dateString) {
   return startDate.getTime() > today.getTime();
 }
 
-function MembershipQrCard({ membership, onCopyToken, onCreateQrLink }) {
+/** `minimal`: only the QR and the WhatsApp button (client detail). */
+function MembershipQrCard({ membership, onCopyToken, onCreateQrLink, minimal = false }) {
   const qrRef = useRef(null);
   const [shareStatus, setShareStatus] = useState("");
   const [isSharing, setIsSharing] = useState(false);
@@ -234,6 +235,32 @@ function MembershipQrCard({ membership, onCopyToken, onCreateQrLink }) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
         No se pudo generar el QR porque la membresía no tiene token de acceso.
+      </div>
+    );
+  }
+
+  if (minimal) {
+    return (
+      <div className="flex flex-col items-center gap-5">
+        <div ref={qrRef} className="rounded-[1.75rem] bg-white p-5 shadow-soft">
+          <QRCode
+            value={qrPayload}
+            size={QR_CODE_SIZE}
+            bgColor="#ffffff"
+            fgColor="#0a0d12"
+            style={{ height: `${QR_CODE_SIZE}px`, width: `${QR_CODE_SIZE}px` }}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={sendByWhatsapp}
+          disabled={isSharing}
+          className="glass inline-flex h-10 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-[#1a9e4b] transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 dark:text-[#25d366]"
+        >
+          <SendHorizontal className="size-4" weight="fill" />
+          {isSharing ? "Preparando..." : "Enviar por WhatsApp"}
+        </button>
+        {shareStatus ? <p className="text-center text-[13px] text-muted-foreground">{shareStatus}</p> : null}
       </div>
     );
   }

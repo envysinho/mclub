@@ -1,165 +1,54 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, CreditCard, PackageCheck, Repeat2, TrendingDown, TrendingUp, UserPlus, WalletCards } from "@/next/components/icons";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Combobox,
-  ComboboxCollection,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/next/components/ui/combobox";
-import {
-  Pagination,
-  PaginationButton,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/next/components/ui/pagination";
+  Banknote,
+  Package,
+  Receipt,
+  Repeat2,
+  Smartphone,
+  TrendingDown,
+  TrendingUp,
+  UserPlus,
+} from "@/next/components/icons";
+import DayNavigator, { todayInLima } from "@/next/components/DayNavigator";
+import FilterTabs from "@/next/components/FilterTabs";
+import MonthNavigator from "@/next/components/MonthNavigator";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCashRegister, getDailyReport, getMonthlyReport } from "@/lib/api";
-import {
-  EXPENSE_CATEGORY_LABELS,
-  formatCurrency,
-  formatDate,
-  formatPaymentMethod,
-  MOVEMENT_TYPE_LABELS,
-} from "@/lib/constants";
-import { buildMonthOptions, formatMonthValue } from "@/lib/months";
+import { EXPENSE_CATEGORY_LABELS, formatCurrency, formatPaymentMethod } from "@/lib/constants";
+import { formatMonthValue } from "@/lib/months";
 import { cn } from "@/lib/utils";
-import { Segmented } from "@/next/components/sale/SaleFormParts";
-import StatTile from "@/next/components/StatTile";
 
 const REPORT_TYPE_OPTIONS = [
-  { value: "daily", label: "Diario" },
-  { value: "monthly", label: "Mensual" },
+  { value: "daily", label: "Día" },
+  { value: "monthly", label: "Mes" },
   { value: "memberships", label: "Matrículas" },
 ];
-const MONTHLY_MOVEMENTS_PAGE_SIZE = 10;
-const MEMBERSHIP_MOVEMENT_TYPES = new Set(["MEMBERSHIP_SALE", "MEMBERSHIP_RENEWAL"]);
 
-function buildPaginationItems(currentPage, totalPages) {
-  if (totalPages <= 7) {
-    return Array.from({ length: totalPages }, (_, index) => ({
-      type: "page",
-      value: index + 1,
-    }));
-  }
+const MEMBERSHIP_FILTERS = [
+  { value: "all", label: "Todas" },
+  { value: "MEMBERSHIP_SALE", label: "Nuevas" },
+  { value: "MEMBERSHIP_RENEWAL", label: "Renovaciones" },
+];
 
-  const visiblePages = new Set([1, totalPages]);
-  const leftSibling = Math.max(2, currentPage - 1);
-  const rightSibling = Math.min(totalPages - 1, currentPage + 1);
+const PAGE_SIZE = 15;
 
-  for (let page = leftSibling; page <= rightSibling; page += 1) {
-    visiblePages.add(page);
-  }
+const rowDateFormatter = new Intl.DateTimeFormat("es-PE", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
-  if (currentPage <= 4) {
-    for (let page = 2; page <= Math.min(5, totalPages - 1); page += 1) {
-      visiblePages.add(page);
-    }
-  }
-
-  if (currentPage >= totalPages - 3) {
-    for (let page = Math.max(2, totalPages - 4); page <= totalPages - 1; page += 1) {
-      visiblePages.add(page);
-    }
-  }
-
-  const sortedPages = [...visiblePages].sort((firstPage, secondPage) => firstPage - secondPage);
-
-  return sortedPages.reduce((items, page, index) => {
-    const previousPage = sortedPages[index - 1];
-    if (previousPage && page - previousPage > 1) {
-      if (page - previousPage === 2) {
-        items.push({ type: "page", value: previousPage + 1 });
-      } else {
-        items.push({ type: "ellipsis", key: `${previousPage}-${page}` });
-      }
-    }
-    items.push({ type: "page", value: page });
-    return items;
-  }, []);
-}
-
-function ReportStat(props) {
-  return <StatTile {...props} />;
-}
-
-function ReportRows({ rows }) {
-  const lastIndex = rows.length - 1;
-
-  return (
-    <div className="space-y-1 rounded-3xl bg-muted/60 p-1.5">
-      {rows.map((row, index) => {
-        // The final total (e.g. "Balance neto", "Diferencia") is the headline → dark card.
-        const isHeadline = row.total && index === lastIndex;
-        return (
-          <div
-            key={row.label}
-            className={cn(
-              "flex items-center justify-between gap-4 px-4 text-sm",
-              isHeadline
-                ? "rounded-2xl bg-tone-4 py-3.5 text-tone-4-foreground shadow-soft"
-                : row.total
-                  ? "rounded-2xl bg-card py-3 shadow-xs"
-                  : "py-2.5"
-            )}
-          >
-            <span
-              className={cn(
-                "min-w-0 break-words",
-                row.total ? "font-semibold" : "text-muted-foreground"
-              )}
-            >
-              {row.label}
-            </span>
-            <span
-              className={cn(
-                "shrink-0 text-right tabular-nums",
-                isHeadline ? "text-base font-semibold" : row.total ? "font-semibold" : "font-medium"
-              )}
-            >
-              {row.value}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function formatDateInput(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatDisplayDate(dateValue) {
-  if (!dateValue) return "";
-  const [year, month, day] = dateValue.split("-");
-  return `${day}/${month}/${year}`;
-}
-
-function getMonthFromDate(dateValue) {
-  return dateValue.slice(0, 7);
-}
+/* ---------- data helpers (unchanged logic) ---------- */
 
 function isNotFoundError(err) {
   return err instanceof Error && err.message.toLowerCase() === "not found";
 }
 
 function getReportErrorMessage(err, fallback) {
-  if (!(err instanceof Error)) {
-    return fallback;
-  }
-
+  if (!(err instanceof Error)) return fallback;
   return err.message.toLowerCase() === "not found" ? fallback : err.message;
 }
 
@@ -167,8 +56,11 @@ function toNumber(value) {
   return Number(value ?? 0);
 }
 
-function formatExpenseCurrency(amount) {
-  return `-${formatCurrency(amount ?? 0)}`;
+function formatDateInput(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function sumMovements(movements, type) {
@@ -178,22 +70,14 @@ function sumMovements(movements, type) {
 }
 
 function cashAmount(movement) {
-  if (movement.paymentMethod === "EFECTIVO") {
-    return toNumber(movement.amount);
-  }
-  if (movement.paymentMethod === "MIXTO") {
-    return toNumber(movement.cashAmount);
-  }
+  if (movement.paymentMethod === "EFECTIVO") return toNumber(movement.amount);
+  if (movement.paymentMethod === "MIXTO") return toNumber(movement.cashAmount);
   return 0;
 }
 
 function yapeAmount(movement) {
-  if (movement.paymentMethod === "YAPE") {
-    return toNumber(movement.amount);
-  }
-  if (movement.paymentMethod === "MIXTO") {
-    return toNumber(movement.yapeAmount);
-  }
+  if (movement.paymentMethod === "YAPE") return toNumber(movement.amount);
+  if (movement.paymentMethod === "MIXTO") return toNumber(movement.yapeAmount);
   return 0;
 }
 
@@ -240,6 +124,8 @@ function buildDailyReportFallback(date, monthReport, cashRegister) {
   const productRevenue = sumMovements(movements, "PRODUCT_SALE");
   const cashRevenue = movements.reduce((total, movement) => total + cashAmount(movement), 0);
   const yapeRevenue = movements.reduce((total, movement) => total + yapeAmount(movement), 0);
+  const totalExpenses =
+    cashRegister?.expenses?.reduce((total, expense) => total + toNumber(expense.amount), 0) ?? 0;
 
   return {
     date,
@@ -255,126 +141,541 @@ function buildDailyReportFallback(date, monthReport, cashRegister) {
     cashRevenue,
     yapeRevenue,
     totalRevenue: membershipRevenue + productRevenue,
-    totalExpenses: cashRegister?.expenses?.reduce((total, expense) => total + toNumber(expense.amount), 0) ?? 0,
-    netBalance:
-      membershipRevenue +
-      productRevenue -
-      (cashRegister?.expenses?.reduce((total, expense) => total + toNumber(expense.amount), 0) ?? 0),
+    totalExpenses,
+    netBalance: membershipRevenue + productRevenue - totalExpenses,
     cashRegister: cashRegister ?? buildCashRegisterFallback(date, movements),
     movements,
   };
 }
 
-function ReportMovementMobileCard({ movement, canViewAudit }) {
+/* ---------- presentation helpers ---------- */
+
+function formatRowDate(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return rowDateFormatter.format(date).replace(".", "");
+}
+
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function percentOf(part, total) {
+  if (!total) return 0;
+  return Math.round((part / total) * 100);
+}
+
+function SectionTitle({ children, aside }) {
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">
-              {MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              {formatDate(movement.createdAt)}
-            </span>
-          </div>
-          <h3 className="break-words font-medium leading-snug">
-            {movement.description}
-          </h3>
-          <p className="break-words text-sm text-muted-foreground">
-            {movement.clientName ?? "Sin cliente"} · {formatPaymentMethod(movement)}
-          </p>
-          {canViewAudit && (
-            <p className="break-words text-xs text-muted-foreground">
-              Realizado por {movement.createdByName ?? "Sin responsable"}
-            </p>
-          )}
-        </div>
-        <div className="shrink-0 text-right">
-          <strong className="block whitespace-nowrap rounded-md bg-primary/10 px-2 py-1 text-sm text-primary">
-            {formatCurrency(movement.amount)}
-          </strong>
-          <span className="mt-1 block text-xs text-muted-foreground">
-            Cant. {movement.quantity}
-          </span>
-        </div>
-      </div>
+    <div className="flex items-center justify-between gap-3 px-1">
+      <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
+      {aside}
     </div>
   );
 }
 
-function ReportExpenseMobileCard({ expense, canViewAudit }) {
+function ShowMoreButton({ hidden, onClick }) {
+  if (hidden <= 0) return null;
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {expense.category && (
-              <Badge variant="secondary">
-                {EXPENSE_CATEGORY_LABELS[expense.category] ?? expense.category}
-              </Badge>
-            )}
-            <span className="text-xs text-muted-foreground">
-              {formatDate(expense.createdAt)}
-            </span>
+    <button
+      type="button"
+      onClick={onClick}
+      className="h-12 w-full rounded-2xl bg-card text-base font-medium text-primary shadow-soft transition-transform outline-none active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      Ver más ({hidden})
+    </button>
+  );
+}
+
+function CardSkeleton({ rows = 3 }) {
+  return (
+    <div className="space-y-3 py-2">
+      {Array.from({ length: rows }).map((_, index) => (
+        <Skeleton key={index} className="h-12 w-full rounded-xl" />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The headline: how much money stayed after expenses, told as a sentence,
+ * with income (green) and expenses (red) as two bars to compare at a glance.
+ */
+function BalanceHero({ label, income, expenses, net, isLoading }) {
+  const max = Math.max(income, expenses, 1);
+  const isNegative = net < 0;
+
+  return (
+    <section aria-label={label} className="min-w-0 rounded-3xl bg-card p-4 shadow-soft sm:p-6">
+      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      {isLoading ? (
+        <Skeleton className="mt-2 h-10 w-40 rounded-xl" />
+      ) : (
+        <p
+          className={cn(
+            "mt-1 text-[2rem] leading-tight font-bold tracking-tight tabular-nums sm:text-5xl",
+            isNegative ? "text-ios-red" : "text-foreground"
+          )}
+        >
+          {formatCurrency(net)}
+        </p>
+      )}
+      <p className="mt-1 text-[15px] text-muted-foreground">
+        {isNegative
+          ? "Se gastó más de lo que entró."
+          : income === 0 && expenses === 0
+            ? "Todavía no hay ventas ni gastos."
+            : "Es lo que quedó después de los gastos."}
+      </p>
+
+      <div className="mt-5 grid gap-3">
+        {[
+          { name: "Entró", icon: TrendingUp, value: income, bar: "bg-ios-green", text: "text-ios-green" },
+          { name: "Salió", icon: TrendingDown, value: expenses, bar: "bg-ios-red", text: "text-ios-red" },
+        ].map(({ name, icon: Icon, value, bar, text }) => (
+          <div key={name} className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-3 text-[15px]">
+              <span className={cn("flex items-center gap-1.5 font-medium", text)}>
+                <Icon className="size-4" weight="bold" />
+                {name}
+              </span>
+              <span className="font-semibold tabular-nums">
+                {isLoading ? "—" : `${name === "Salió" && value > 0 ? "−" : ""}${formatCurrency(value)}`}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-foreground/6">
+              <div
+                className={cn("h-full rounded-full transition-[width] duration-500", bar)}
+                style={{ width: isLoading ? "0%" : `${(value / max) * 100}%` }}
+              />
+            </div>
           </div>
-          <h3 className="break-words font-medium leading-snug">
-            {expense.note ?? expense.productName ?? "Egreso"}
-          </h3>
-          <p className="break-words text-sm text-muted-foreground">
-            {formatPaymentMethod(expense)} ·{" "}
-            {expense.paidFromCashRegister ? "Sale de caja" : "Fuera de caja"}
-          </p>
-          {canViewAudit && (
-            <p className="break-words text-xs text-muted-foreground">
-              Registrado por {expense.createdByName ?? "Sin responsable"}
-            </p>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** A row with a tinted icon, a title with a plain-language subtitle, the amount and its share bar. */
+function ShareRow({ icon: Icon, tint, bar, title, subtitle, amount, share }) {
+  return (
+    <li className="group/row flex items-center gap-3 sm:gap-4">
+      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", tint)}>
+        <Icon className="size-5" weight="fill" />
+      </span>
+      <div className="min-w-0 flex-1 border-b border-border/70 py-3 group-last/row:border-0">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-2 font-medium break-words">{title}</p>
+            <p className="line-clamp-2 text-sm break-words text-muted-foreground">{subtitle}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="font-semibold tabular-nums">{formatCurrency(amount)}</p>
+            <p className="text-[12px] text-muted-foreground tabular-nums">{share}%</p>
+          </div>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-foreground/6">
+          <div className={cn("h-full rounded-full", bar)} style={{ width: `${share}%` }} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function IncomeSources({ data, isLoading }) {
+  const total = toNumber(data?.totalRevenue);
+  const sources = [
+    {
+      key: "new",
+      icon: UserPlus,
+      tint: "bg-ios-orange/14 text-ios-orange",
+      bar: "bg-ios-orange",
+      title: "Nuevas membresías",
+      subtitle: plural(toNumber(data?.newMemberships), "persona se matriculó", "personas se matricularon"),
+      amount: toNumber(data?.newMembershipRevenue),
+    },
+    {
+      key: "renewal",
+      icon: Repeat2,
+      tint: "bg-ios-green/14 text-ios-green",
+      bar: "bg-ios-green",
+      title: "Renovaciones",
+      subtitle: plural(toNumber(data?.renewals), "persona renovó", "personas renovaron"),
+      amount: toNumber(data?.renewalRevenue),
+    },
+    {
+      key: "products",
+      icon: Package,
+      tint: "bg-ios-pink/12 text-ios-pink",
+      bar: "bg-ios-pink",
+      title: "Productos",
+      subtitle: `${plural(toNumber(data?.productUnits), "unidad vendida", "unidades vendidas")} en ${plural(
+        toNumber(data?.productSales),
+        "venta",
+        "ventas"
+      )}`,
+      amount: toNumber(data?.productRevenue),
+    },
+  ];
+
+  return (
+    <section aria-label="De dónde vino el dinero" className="min-w-0 space-y-2">
+      <SectionTitle>¿De dónde vino el dinero?</SectionTitle>
+      <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+        {isLoading ? (
+          <CardSkeleton />
+        ) : (
+          <ul>
+            {sources.map(({ key, ...source }) => (
+              <ShareRow key={key} {...source} share={percentOf(source.amount, total)} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function PaymentSplit({ cash, yape, isLoading }) {
+  const total = cash + yape;
+  return (
+    <section aria-label="Cómo pagaron" className="min-w-0 space-y-2">
+      <SectionTitle>¿Cómo pagaron?</SectionTitle>
+      <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+        {isLoading ? (
+          <CardSkeleton rows={2} />
+        ) : (
+          <ul>
+            <ShareRow
+              icon={Banknote}
+              tint="bg-ios-teal/14 text-ios-teal"
+              bar="bg-ios-teal"
+              title="Efectivo"
+              subtitle="Billetes y monedas"
+              amount={cash}
+              share={percentOf(cash, total)}
+            />
+            <ShareRow
+              icon={Smartphone}
+              tint="bg-ios-purple/12 text-ios-purple"
+              bar="bg-ios-purple"
+              title="Yape"
+              subtitle="Pagos por el celular"
+              amount={yape}
+              share={percentOf(yape, total)}
+            />
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** One line of the cash-register count, with the efectivo / Yape split underneath. */
+function CashLine({ label, cash, yape, strong, valueClass, sign = "" }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5">
+      <span className="min-w-0">
+        <span className={cn("block text-base", strong && "font-semibold")}>{label}</span>
+        <span className="block text-[13px] text-muted-foreground tabular-nums">
+          Efectivo {formatCurrency(cash)} · Yape {formatCurrency(yape)}
+        </span>
+      </span>
+      <span className={cn("shrink-0 text-base tabular-nums", strong ? "font-semibold" : "text-muted-foreground", valueClass)}>
+        {sign}
+        {formatCurrency(cash + yape)}
+      </span>
+    </div>
+  );
+}
+
+function CashDay({ cashRegister, isLoading }) {
+  const register = cashRegister ?? {};
+  const difference = toNumber(register.cashDifference) + toNumber(register.yapeDifference);
+  const result =
+    difference === 0
+      ? { label: "✓ Cuadra", className: "text-ios-green", text: "El dinero contado coincide con lo esperado." }
+      : difference > 0
+        ? { label: `Sobra ${formatCurrency(difference)}`, className: "text-ios-orange", text: "Se contó más dinero del esperado." }
+        : {
+            label: `Falta ${formatCurrency(Math.abs(difference))}`,
+            className: "text-ios-red",
+            text: "Se contó menos dinero del esperado.",
+          };
+
+  return (
+    <section aria-label="Caja del día" className="space-y-2">
+      <SectionTitle
+        aside={
+          !isLoading && (
+            <span
+              className={cn(
+                "rounded-full px-2.5 py-1 text-[13px] font-medium",
+                register.closed ? "bg-foreground/6 text-muted-foreground" : "bg-ios-teal/14 text-ios-teal"
+              )}
+            >
+              {register.closed ? "Cerrada" : "Abierta"}
+            </span>
+          )
+        }
+      >
+        Caja del día
+      </SectionTitle>
+      <div className="divide-y divide-border/60 overflow-hidden rounded-3xl bg-card shadow-soft">
+        {isLoading ? (
+          <div className="px-4">
+            <CardSkeleton rows={4} />
+          </div>
+        ) : (
+          <>
+            <CashLine label="Empezó con" cash={toNumber(register.openingCashAmount)} yape={toNumber(register.openingYapeAmount)} />
+            <CashLine
+              label="Entró"
+              cash={toNumber(register.cashIncome)}
+              yape={toNumber(register.yapeIncome)}
+              valueClass="text-ios-green"
+              sign="+"
+            />
+            <CashLine
+              label="Salió"
+              cash={toNumber(register.cashExpenses)}
+              yape={toNumber(register.yapeExpenses)}
+              valueClass={toNumber(register.cashExpenses) + toNumber(register.yapeExpenses) > 0 ? "text-ios-red" : undefined}
+              sign={toNumber(register.cashExpenses) + toNumber(register.yapeExpenses) > 0 ? "−" : ""}
+            />
+            <CashLine
+              label="Debería haber"
+              cash={toNumber(register.expectedClosingCashAmount)}
+              yape={toNumber(register.expectedClosingYapeAmount)}
+              strong
+            />
+            {register.closed ? (
+              <>
+                <CashLine
+                  label="Se contó"
+                  cash={toNumber(register.closingCashAmount)}
+                  yape={toNumber(register.closingYapeAmount)}
+                />
+                <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5">
+                  <span className="min-w-0">
+                    <span className="block text-base font-semibold">Resultado</span>
+                    <span className="block text-[13px] text-muted-foreground">{result.text}</span>
+                  </span>
+                  <span className={cn("shrink-0 text-base font-semibold tabular-nums", result.className)}>{result.label}</span>
+                </div>
+              </>
+            ) : (
+              <p className="px-4 py-3 text-[13px] text-muted-foreground">
+                La caja aún no se cierra. Al cerrarla en Caja verás si el dinero cuadra.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ExpenseList({ title, expenses, isLoading, canViewAudit, emptyText }) {
+  const [visible, setVisible] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisible(PAGE_SIZE);
+  }, [expenses]);
+
+  const total = expenses.reduce((sum, expense) => sum + toNumber(expense.amount), 0);
+
+  return (
+    <section aria-label={title} className="space-y-2">
+      <SectionTitle
+        aside={
+          !isLoading &&
+          expenses.length > 0 && (
+            <span className="text-sm text-muted-foreground tabular-nums">−{formatCurrency(total)}</span>
+          )
+        }
+      >
+        {title}
+      </SectionTitle>
+      <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+        {isLoading ? (
+          <CardSkeleton />
+        ) : expenses.length ? (
+          <ul>
+            {expenses.slice(0, visible).map((expense) => {
+              const meta = [
+                EXPENSE_CATEGORY_LABELS[expense.category] ?? expense.category,
+                formatRowDate(expense.createdAt),
+                formatPaymentMethod(expense),
+                expense.paidFromCashRegister ? "salió de caja" : "fuera de caja",
+                canViewAudit && expense.createdByName ? `por ${expense.createdByName}` : null,
+              ].filter(Boolean);
+              return (
+                <li key={expense.id} className="group/row flex items-center gap-3 sm:gap-4">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground/6 text-muted-foreground">
+                    <Receipt className="size-5" weight="fill" />
+                  </span>
+                  <div className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{expense.note ?? expense.productName ?? "Gasto"}</p>
+                      <p className="truncate text-sm text-muted-foreground">{meta.join(" · ")}</p>
+                    </div>
+                    <strong className="shrink-0 text-base font-semibold text-ios-red tabular-nums">
+                      −{formatCurrency(expense.amount)}
+                    </strong>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="py-4 text-sm text-muted-foreground">{emptyText}</p>
+        )}
+      </div>
+      <ShowMoreButton hidden={expenses.length - visible} onClick={() => setVisible((count) => count + PAGE_SIZE)} />
+    </section>
+  );
+}
+
+function MembershipsReport({ report, isLoading, canViewAudit }) {
+  const [filter, setFilter] = useState("all");
+  const [visible, setVisible] = useState(PAGE_SIZE);
+
+  const movements = useMemo(
+    () =>
+      (report?.movements ?? []).filter((movement) =>
+        filter === "all"
+          ? movement.type === "MEMBERSHIP_SALE" || movement.type === "MEMBERSHIP_RENEWAL"
+          : movement.type === filter
+      ),
+    [report, filter]
+  );
+
+  useEffect(() => {
+    setVisible(PAGE_SIZE);
+  }, [report, filter]);
+
+  const newCount = toNumber(report?.newMemberships);
+  const renewalCount = toNumber(report?.renewals);
+  const total = newCount + renewalCount;
+
+  return (
+    <>
+      <section aria-label="Resumen de matrículas" className="min-w-0 rounded-3xl bg-card p-4 shadow-soft sm:p-6">
+        <p className="text-sm font-medium text-muted-foreground">Membresías vendidas</p>
+        {isLoading ? (
+          <Skeleton className="mt-2 h-10 w-32 rounded-xl" />
+        ) : (
+          <p className="mt-1 text-[2rem] leading-tight font-bold tracking-tight tabular-nums sm:text-5xl">{total}</p>
+        )}
+        <p className="mt-1 text-[15px] text-muted-foreground">
+          Entraron {formatCurrency(report?.membershipRevenue ?? 0)} por membresías.
+        </p>
+
+        {/* Split bar: new (orange) vs renewals (green) */}
+        <div className="mt-5 flex h-2.5 overflow-hidden rounded-full bg-foreground/6">
+          <div className="h-full bg-ios-orange transition-[width] duration-500" style={{ width: `${percentOf(newCount, total)}%` }} />
+          <div className="h-full bg-ios-green transition-[width] duration-500" style={{ width: `${percentOf(renewalCount, total)}%` }} />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          {[
+            {
+              label: "Nuevas",
+              hint: "Primera membresía",
+              dot: "bg-ios-orange",
+              count: newCount,
+              amount: report?.newMembershipRevenue,
+            },
+            {
+              label: "Renovaciones",
+              hint: "Volvieron a pagar",
+              dot: "bg-ios-green",
+              count: renewalCount,
+              amount: report?.renewalRevenue,
+            },
+          ].map(({ label, hint, dot, count, amount }) => (
+            <div key={label} className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <span className={cn("size-2.5 rounded-full", dot)} aria-hidden="true" />
+                {label}
+              </p>
+              <p className="mt-0.5 text-2xl font-bold tracking-tight tabular-nums">{isLoading ? "—" : count}</p>
+              <p className="truncate text-[13px] text-muted-foreground">
+                {formatCurrency(amount ?? 0)} · {hint}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section aria-label="Matrículas del mes" className="min-w-0 space-y-2">
+        <SectionTitle>Quiénes se matricularon</SectionTitle>
+        <div className="flex items-center justify-between gap-3 px-1">
+          <FilterTabs ariaLabel="Filtrar matrículas" options={MEMBERSHIP_FILTERS} value={filter} onChange={setFilter} />
+        </div>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+          {isLoading ? (
+            <CardSkeleton rows={4} />
+          ) : movements.length ? (
+            <ul>
+              {movements.slice(0, visible).map((movement) => {
+                const isNew = movement.type === "MEMBERSHIP_SALE";
+                const Icon = isNew ? UserPlus : Repeat2;
+                const meta = [
+                  isNew ? "Nueva" : "Renovación",
+                  movement.description,
+                  formatRowDate(movement.createdAt),
+                  formatPaymentMethod(movement),
+                  canViewAudit && movement.createdByName ? `por ${movement.createdByName}` : null,
+                ].filter(Boolean);
+                return (
+                  <li key={movement.id} className="group/row flex items-center gap-3 sm:gap-4">
+                    <span
+                      className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-full",
+                        isNew ? "bg-ios-orange/14 text-ios-orange" : "bg-ios-green/14 text-ios-green"
+                      )}
+                    >
+                      <Icon className="size-5" weight="fill" />
+                    </span>
+                    <div className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{movement.clientName ?? "Sin cliente"}</p>
+                        <p className="truncate text-sm text-muted-foreground">{meta.join(" · ")}</p>
+                      </div>
+                      <strong className="shrink-0 text-base font-semibold tabular-nums">
+                        {formatCurrency(movement.amount)}
+                      </strong>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="py-4 text-sm text-muted-foreground">No hay matrículas en este mes.</p>
           )}
         </div>
-        <strong className="shrink-0 whitespace-nowrap rounded-md bg-destructive/10 px-2 py-1 text-sm text-destructive">
-          -{formatCurrency(expense.amount)}
-        </strong>
-      </div>
-    </div>
+        <ShowMoreButton hidden={movements.length - visible} onClick={() => setVisible((count) => count + PAGE_SIZE)} />
+      </section>
+    </>
   );
 }
 
 function Reports() {
   const { logout, user } = useAuth();
-  const dayInputRef = useRef(null);
   const [reportType, setReportType] = useState("daily");
   const [month, setMonth] = useState(() => formatMonthValue(new Date()));
-  const [day, setDay] = useState(() => formatDateInput());
+  const [day, setDay] = useState(todayInLima);
   const [report, setReport] = useState(null);
   const [dailyReport, setDailyReport] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDailyLoading, setIsDailyLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dailyError, setDailyError] = useState(null);
-  const [monthlyMovementsPage, setMonthlyMovementsPage] = useState(1);
 
   const handleUnauthorized = useCallback(() => {
     logout();
   }, [logout]);
-
-  const openDayPicker = () => {
-    const el = dayInputRef.current;
-
-    if (!el) return;
-
-    if (typeof el.showPicker === "function") {
-      try {
-        el.showPicker();
-        return;
-      } catch (e) {
-        // ignore and fallback to focus
-      }
-    }
-
-    if (typeof el.focus === "function") {
-      el.focus();
-    }
-  };
 
   const loadReport = useCallback(async () => {
     setError(null);
@@ -390,10 +691,7 @@ function Reports() {
   }, [handleUnauthorized, month]);
 
   useEffect(() => {
-    if (reportType !== "monthly" && reportType !== "memberships") {
-      return;
-    }
-
+    if (reportType === "daily") return;
     loadReport();
   }, [loadReport, reportType]);
 
@@ -410,7 +708,7 @@ function Reports() {
       }
 
       try {
-        const monthReport = await getMonthlyReport(getMonthFromDate(day), handleUnauthorized);
+        const monthReport = await getMonthlyReport(day.slice(0, 7), handleUnauthorized);
         let cashRegister = null;
 
         try {
@@ -431,742 +729,88 @@ function Reports() {
   }, [day, handleUnauthorized]);
 
   useEffect(() => {
-    if (reportType !== "daily") {
-      return;
-    }
-
+    if (reportType !== "daily") return;
     loadDailyReport();
   }, [loadDailyReport, reportType]);
 
-  const monthOptions = useMemo(buildMonthOptions, []);
-  const selectedMonthOption = useMemo(
-    () => monthOptions.find((option) => option.value === month) ?? monthOptions[0],
-    [month, monthOptions]
-  );
-  const isMonthlyReportType = reportType === "monthly" || reportType === "memberships";
-  const dailyCashRevenue = dailyReport?.cashRevenue ?? dailyReport?.cashRegister?.cashIncome ?? 0;
-  const dailyYapeRevenue = dailyReport?.yapeRevenue ?? dailyReport?.cashRegister?.yapeIncome ?? 0;
-  const dailyRevenueHint = `Efectivo ${formatCurrency(dailyCashRevenue)} · Yape ${formatCurrency(dailyYapeRevenue)}`;
-  const incomeRows = [
-    {
-      label: "Nuevas membresías",
-      value: formatCurrency(report?.newMembershipRevenue ?? 0),
-    },
-    {
-      label: "Renovaciones",
-      value: formatCurrency(report?.renewalRevenue ?? 0),
-    },
-    {
-      label: "Productos",
-      value: formatCurrency(report?.productRevenue ?? 0),
-    },
-    {
-      label: "Total",
-      value: formatCurrency(report?.totalRevenue ?? 0),
-      total: true,
-    },
-    {
-      label: "Egresos",
-      value: formatExpenseCurrency(report?.totalExpenses ?? 0),
-    },
-    {
-      label: "Balance neto",
-      value: formatCurrency(report?.netBalance ?? report?.totalRevenue ?? 0),
-      total: true,
-    },
-  ];
-  const activityRows = [
-    { label: "Matriculados", value: report?.newMemberships ?? 0 },
-    { label: "Renovaciones", value: report?.renewals ?? 0 },
-    { label: "Ventas de producto", value: report?.productSales ?? 0 },
-    { label: "Unidades vendidas", value: report?.productUnits ?? 0, total: true },
-  ];
-  const dailyIncomeRows = [
-    {
-      label: "Nuevas membresías",
-      value: formatCurrency(dailyReport?.newMembershipRevenue ?? 0),
-    },
-    {
-      label: "Renovaciones",
-      value: formatCurrency(dailyReport?.renewalRevenue ?? 0),
-    },
-    {
-      label: "Productos",
-      value: formatCurrency(dailyReport?.productRevenue ?? 0),
-    },
-    {
-      label: "Total efectivo",
-      value: formatCurrency(dailyCashRevenue),
-    },
-    {
-      label: "Total Yape",
-      value: formatCurrency(dailyYapeRevenue),
-    },
-    {
-      label: "Total del día",
-      value: formatCurrency(dailyReport?.totalRevenue ?? 0),
-      total: true,
-    },
-    {
-      label: "Egresos del día",
-      value: formatExpenseCurrency(dailyReport?.totalExpenses ?? 0),
-    },
-    {
-      label: "Balance neto",
-      value: formatCurrency(dailyReport?.netBalance ?? dailyReport?.totalRevenue ?? 0),
-      total: true,
-    },
-  ];
-  const dailyCashRows = [
-    {
-      label: "Inicio efectivo",
-      value: formatCurrency(dailyReport?.cashRegister?.openingCashAmount ?? 0),
-    },
-    {
-      label: "Inicio Yape",
-      value: formatCurrency(dailyReport?.cashRegister?.openingYapeAmount ?? 0),
-    },
-    {
-      label: "Ingresos efectivo",
-      value: formatCurrency(dailyReport?.cashRegister?.cashIncome ?? 0),
-    },
-    {
-      label: "Ingresos Yape",
-      value: formatCurrency(dailyReport?.cashRegister?.yapeIncome ?? 0),
-    },
-    {
-      label: "Egresos efectivo",
-      value: formatExpenseCurrency(dailyReport?.cashRegister?.cashExpenses ?? 0),
-    },
-    {
-      label: "Egresos Yape",
-      value: formatExpenseCurrency(dailyReport?.cashRegister?.yapeExpenses ?? 0),
-    },
-    {
-      label: "Cierre esperado",
-      value: formatCurrency(
-        Number(dailyReport?.cashRegister?.expectedClosingCashAmount ?? 0) +
-          Number(dailyReport?.cashRegister?.expectedClosingYapeAmount ?? 0)
-      ),
-      total: true,
-    },
-    {
-      label: "Diferencia",
-      value: formatCurrency(
-        Number(dailyReport?.cashRegister?.cashDifference ?? 0) +
-          Number(dailyReport?.cashRegister?.yapeDifference ?? 0)
-      ),
-      total: true,
-    },
-  ];
   const canViewAudit = user?.role === "SUDO" || user?.role === "ADMIN";
-  const activeError = isMonthlyReportType ? error : dailyError;
-  const dailyExpenses = dailyReport?.cashRegister?.expenses ?? [];
-  const monthlyExpenses = report?.expenses ?? [];
-  const monthlyMovements = report?.movements ?? [];
-  const monthlyMembershipMovements = monthlyMovements.filter((movement) =>
-    MEMBERSHIP_MOVEMENT_TYPES.has(movement.type)
-  );
-  const displayedMonthlyMovements =
-    reportType === "memberships" ? monthlyMembershipMovements : monthlyMovements;
-  const totalMonthlyMovementPages = Math.max(
-    1,
-    Math.ceil(displayedMonthlyMovements.length / MONTHLY_MOVEMENTS_PAGE_SIZE)
-  );
-  const monthlyMovementsPageStart = (monthlyMovementsPage - 1) * MONTHLY_MOVEMENTS_PAGE_SIZE;
-  const paginatedMonthlyMovements = displayedMonthlyMovements.slice(
-    monthlyMovementsPageStart,
-    monthlyMovementsPageStart + MONTHLY_MOVEMENTS_PAGE_SIZE
-  );
-  const monthlyMovementPageItems = buildPaginationItems(
-    monthlyMovementsPage,
-    totalMonthlyMovementPages
-  );
-  const visibleMonthlyMovementStart = displayedMonthlyMovements.length
-    ? monthlyMovementsPageStart + 1
-    : 0;
-  const visibleMonthlyMovementEnd = Math.min(
-    monthlyMovementsPageStart + MONTHLY_MOVEMENTS_PAGE_SIZE,
-    displayedMonthlyMovements.length
-  );
+  const isDaily = reportType === "daily";
+  const activeError = isDaily ? dailyError : error;
 
-  useEffect(() => {
-    setMonthlyMovementsPage((currentPage) => Math.min(currentPage, totalMonthlyMovementPages));
-  }, [totalMonthlyMovementPages]);
+  // The monthly report has no efectivo / Yape totals: add them up from its movements.
+  const monthlyPayments = useMemo(() => {
+    const movements = report?.movements ?? [];
+    return {
+      cash: movements.reduce((total, movement) => total + cashAmount(movement), 0),
+      yape: movements.reduce((total, movement) => total + yapeAmount(movement), 0),
+    };
+  }, [report]);
 
-  useEffect(() => {
-    setMonthlyMovementsPage(1);
-  }, [month, reportType]);
-
-  const renderMonthlyMovementsPagination = () =>
-    totalMonthlyMovementPages > 1 && (
-      <div className="flex flex-col items-start gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-start sm:gap-3">
-        <Pagination className="mx-0 w-auto">
-          <PaginationContent>
-            <PaginationItem>
-              <PaginationPrevious
-                disabled={monthlyMovementsPage === 1}
-                onClick={() => setMonthlyMovementsPage((page) => Math.max(1, page - 1))}
-              />
-            </PaginationItem>
-            {monthlyMovementPageItems.map((item) => (
-              <PaginationItem key={item.type === "page" ? item.value : item.key}>
-                {item.type === "page" ? (
-                  <PaginationButton
-                    isActive={monthlyMovementsPage === item.value}
-                    aria-label={`Ir a pagina ${item.value}`}
-                    onClick={() => setMonthlyMovementsPage(item.value)}
-                  >
-                    {item.value}
-                  </PaginationButton>
-                ) : (
-                  <PaginationEllipsis />
-                )}
-              </PaginationItem>
-            ))}
-            <PaginationItem>
-              <PaginationNext
-                disabled={monthlyMovementsPage === totalMonthlyMovementPages}
-                onClick={() =>
-                  setMonthlyMovementsPage((page) =>
-                    Math.min(totalMonthlyMovementPages, page + 1)
-                  )
-                }
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-        <p className="text-sm text-muted-foreground">
-          Mostrando {visibleMonthlyMovementStart}-{visibleMonthlyMovementEnd} de{" "}
-          {displayedMonthlyMovements.length}
-        </p>
-      </div>
-    );
+  const dailyCash = toNumber(dailyReport?.cashRevenue ?? dailyReport?.cashRegister?.cashIncome);
+  const dailyYape = toNumber(dailyReport?.yapeRevenue ?? dailyReport?.cashRegister?.yapeIncome);
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageCard>
-        {activeError && (
-          <p className="mb-4 text-sm text-destructive" role="alert">
-            {activeError}
-          </p>
-        )}
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <FilterTabs
+        ariaLabel="Tipo de reporte"
+        options={REPORT_TYPE_OPTIONS}
+        value={reportType}
+        onChange={setReportType}
+        className="w-full sm:w-auto sm:self-center"
+      />
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="w-full sm:w-80">
-            <Segmented
-              ariaLabel="Tipo de reporte"
-              value={reportType}
-              onChange={setReportType}
-              options={REPORT_TYPE_OPTIONS}
-            />
-          </div>
+      {isDaily ? <DayNavigator day={day} onChange={setDay} /> : <MonthNavigator month={month} onChange={setMonth} />}
 
-          {isMonthlyReportType ? (
-            <Combobox
-              items={monthOptions}
-              value={selectedMonthOption}
-              onValueChange={(option) => {
-                if (option) {
-                  setMonth(option.value);
-                }
-              }}
-              itemToStringLabel={(option) => option.label}
-              itemToStringValue={(option) => option.value}
-              isItemEqualToValue={(item, value) => item.value === value.value}
-              filter={(option, query) =>
-                option.label.toLowerCase().includes(query.toLowerCase()) ||
-                option.value.includes(query)
-              }
-              aria-label="Seleccionar mes de reportes"
-            >
-              <ComboboxInput
-                className="h-11 w-full rounded-full px-2 shadow-xs sm:w-56"
-                readOnly
-                aria-label="Seleccionar mes de reportes"
-              />
-              <ComboboxContent>
-                <ComboboxList>
-                  <ComboboxEmpty>Sin meses</ComboboxEmpty>
-                  <ComboboxCollection>
-                    {(option) => (
-                      <ComboboxItem key={option.value} value={option}>
-                        {option.label}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxCollection>
-                </ComboboxList>
-              </ComboboxContent>
-            </Combobox>
-          ) : (
-            <div className="relative w-full sm:w-56">
-              <div
-                className="flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-full border border-input bg-card px-4 py-1 text-base shadow-xs transition-colors hover:bg-muted/40 md:text-sm"
-                onClick={openDayPicker}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    openDayPicker();
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                aria-label="Seleccionar día de reportes"
-              >
-                <CalendarDays className="size-4 text-muted-foreground" />
-                {day ? (
-                  <span className="tabular-nums">{formatDisplayDate(day)}</span>
-                ) : (
-                  <span className="text-muted-foreground">dd/mm/aaaa</span>
-                )}
-              </div>
-              <input
-                ref={dayInputRef}
-                id="dailyReportDate"
-                type="date"
-                value={day}
-                onChange={(event) => setDay(event.target.value)}
-                className="absolute inset-0 h-full w-full opacity-0 pointer-events-none"
-                aria-label="Seleccionar día de reportes"
-                tabIndex={-1}
-              />
-            </div>
-          )}
-        </div>
-      </PageCard>
+      {activeError && (
+        <p className="px-1 text-sm text-destructive" role="alert">
+          {activeError}
+        </p>
+      )}
 
-      {reportType === "daily" ? (
-        <PageCard title="Reporte">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-5">
-              {isDailyLoading ? (
-                Array.from({ length: 5 }).map((_, index) => (
-                  <Skeleton key={index} className="h-28 rounded-3xl sm:h-32" />
-                ))
-              ) : (
-                <>
-                  <ReportStat
-                    icon={TrendingUp}
-                    label="Ingresos del día"
-                    tone={4}
-                    value={formatCurrency(dailyReport?.totalRevenue ?? 0)}
-                    hint={dailyRevenueHint}
-                  />
-                  <ReportStat
-                    icon={TrendingDown}
-                    label="Egresos"
-                    value={formatExpenseCurrency(dailyReport?.totalExpenses ?? 0)}
-                  />
-                  <ReportStat
-                    icon={CreditCard}
-                    label="Membresías"
-                    value={dailyReport?.totalMemberships ?? 0}
-                    hint={formatCurrency(dailyReport?.membershipRevenue ?? 0)}
-                  />
-                  <ReportStat
-                    icon={PackageCheck}
-                    label="Productos"
-                    value={dailyReport?.productUnits ?? 0}
-                    hint={`${dailyReport?.productSales ?? 0} ventas`}
-                  />
-                  <ReportStat
-                    icon={WalletCards}
-                    label="Caja"
-                    value={dailyReport?.cashRegister?.closed ? "Cerrada" : "Abierta"}
-                    hint={`Diferencia ${formatCurrency(
-                      Number(dailyReport?.cashRegister?.cashDifference ?? 0) +
-                        Number(dailyReport?.cashRegister?.yapeDifference ?? 0)
-                    )}`}
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              {isDailyLoading ? (
-                <>
-                  <Skeleton className="h-56 rounded-xl" />
-                  <Skeleton className="h-56 rounded-xl" />
-                </>
-              ) : (
-                <>
-                  <div>
-                    <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Ingresos del día</h3>
-                    <ReportRows rows={dailyIncomeRows} />
-                  </div>
-                  <div>
-                    <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Caja del día</h3>
-                    <ReportRows rows={dailyCashRows} />
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div>
-              <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Egresos del día</h3>
-              {isDailyLoading ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 3 }).map((_, index) => (
-                    <Skeleton key={index} className="h-14 w-full rounded-lg" />
-                  ))}
-                </div>
-              ) : dailyExpenses.length ? (
-                <div className="grid gap-3">
-                  {dailyExpenses.map((expense) => (
-                    <ReportExpenseMobileCard
-                      key={expense.id}
-                      expense={expense}
-                      canViewAudit={canViewAudit}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">No hay egresos en este día.</p>
-              )}
-            </div>
-
-            <div>
-              <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Movimientos del día</h3>
-              {isDailyLoading ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, index) => (
-                    <Skeleton key={index} className="h-14 w-full rounded-lg" />
-                  ))}
-                </div>
-              ) : dailyReport?.movements?.length ? (
-                <div className="grid gap-3">
-                  {dailyReport.movements.map((movement) => (
-                    <ReportMovementMobileCard
-                      key={movement.id}
-                      movement={movement}
-                      canViewAudit={canViewAudit}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">No hay movimientos en este día.</p>
-              )}
-            </div>
-          </div>
-        </PageCard>
-      ) : reportType === "memberships" ? (
+      {isDaily ? (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
-            {isLoading ? (
-              Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-28 rounded-3xl sm:h-32" />
-              ))
-            ) : (
-              <>
-                <ReportStat
-                  icon={UserPlus}
-                  label="Matriculados"
-                  value={report?.newMemberships ?? 0}
-                  hint={formatCurrency(report?.newMembershipRevenue ?? 0)}
-                />
-                <ReportStat
-                  icon={Repeat2}
-                  label="Renovaciones"
-                  value={report?.renewals ?? 0}
-                  hint={formatCurrency(report?.renewalRevenue ?? 0)}
-                />
-                <ReportStat
-                  icon={CreditCard}
-                  label="Total matrículas"
-                  value={report?.totalMemberships ?? 0}
-                  hint={formatCurrency(report?.membershipRevenue ?? 0)}
-                />
-                <ReportStat
-                  icon={WalletCards}
-                  label="Ingreso total"
-                  tone={4}
-                  value={formatCurrency(report?.membershipRevenue ?? 0)}
-                  className="col-span-2 sm:col-span-1"
-                />
-              </>
-            )}
+          <BalanceHero
+            label="Ganancia del día"
+            income={toNumber(dailyReport?.totalRevenue)}
+            expenses={toNumber(dailyReport?.totalExpenses)}
+            net={toNumber(dailyReport?.netBalance ?? dailyReport?.totalRevenue)}
+            isLoading={isDailyLoading}
+          />
+          <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
+            <IncomeSources data={dailyReport} isLoading={isDailyLoading} />
+            <PaymentSplit cash={dailyCash} yape={dailyYape} isLoading={isDailyLoading} />
           </div>
-
-          <PageCard title="Matrículas del mes">
-            {isLoading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 5 }).map((_, index) => (
-                  <Skeleton key={index} className="h-14 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : displayedMonthlyMovements.length ? (
-              <>
-                <div className="grid gap-3 md:hidden">
-                  {paginatedMonthlyMovements.map((movement) => (
-                    <ReportMovementMobileCard
-                      key={movement.id}
-                      movement={movement}
-                      canViewAudit={canViewAudit}
-                    />
-                  ))}
-                </div>
-                <div className="hidden overflow-x-auto rounded-xl border md:block">
-                  <table className="w-full min-w-[760px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        <th className="py-3 pl-4 pr-4 font-medium">Fecha</th>
-                        <th className="py-3 pr-4 font-medium">Tipo</th>
-                        <th className="py-3 pr-4 font-medium">Cliente</th>
-                        <th className="py-3 pr-4 font-medium">Detalle</th>
-                        {canViewAudit && (
-                          <th className="py-3 pr-4 font-medium">Realizado por</th>
-                        )}
-                        <th className="py-3 pr-4 font-medium">Pago</th>
-                        <th className="py-3 pr-4 font-medium text-right">Monto</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedMonthlyMovements.map((movement) => (
-                        <tr key={movement.id} className="border-b border-border/70 transition-colors last:border-0 hover:bg-muted/40">
-                          <td className="py-3 pl-4 pr-4 whitespace-nowrap">
-                            {formatDate(movement.createdAt)}
-                          </td>
-                          <td className="py-3 pr-4">
-                            <Badge variant="secondary">
-                              {MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}
-                            </Badge>
-                          </td>
-                          <td className="py-3 pr-4">{movement.clientName ?? "—"}</td>
-                          <td className="py-3 pr-4">{movement.description}</td>
-                          {canViewAudit && (
-                            <td className="py-3 pr-4">{movement.createdByName ?? "—"}</td>
-                          )}
-                          <td className="py-3 pr-4 whitespace-nowrap">
-                            {formatPaymentMethod(movement)}
-                          </td>
-                          <td className="py-3 pr-4 text-right font-medium">
-                            {formatCurrency(movement.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {renderMonthlyMovementsPagination()}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">No hay matrículas en este mes.</p>
-            )}
-          </PageCard>
+          <CashDay cashRegister={dailyReport?.cashRegister} isLoading={isDailyLoading} />
+          <ExpenseList
+            title="¿En qué se gastó?"
+            expenses={dailyReport?.cashRegister?.expenses ?? []}
+            isLoading={isDailyLoading}
+            canViewAudit={canViewAudit}
+            emptyText="No hubo gastos este día."
+          />
         </>
+      ) : reportType === "memberships" ? (
+        <MembershipsReport report={report} isLoading={isLoading} canViewAudit={canViewAudit} />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-6">
-            {isLoading ? (
-              Array.from({ length: 6 }).map((_, index) => (
-                <Skeleton key={index} className="h-28 rounded-3xl sm:h-32" />
-              ))
-            ) : (
-              <>
-                <ReportStat
-                  icon={UserPlus}
-                  label="Matriculados"
-                  value={report?.newMemberships ?? 0}
-                  hint="Clientes con primera membresía"
-                />
-                <ReportStat
-                  icon={Repeat2}
-                  label="Renovaciones"
-                  value={report?.renewals ?? 0}
-                />
-                <ReportStat
-                  icon={CreditCard}
-                  label="Membresías"
-                  value={report?.totalMemberships ?? 0}
-                  hint={formatCurrency(report?.membershipRevenue ?? 0)}
-                />
-                <ReportStat
-                  icon={PackageCheck}
-                  label="Productos"
-                  value={report?.productUnits ?? 0}
-                  hint={`${report?.productSales ?? 0} ventas`}
-                />
-                <ReportStat
-                  icon={TrendingUp}
-                  label="Ingresos"
-                  tone={4}
-                  value={formatCurrency(report?.totalRevenue ?? 0)}
-                  className="col-span-2 sm:col-span-1"
-                />
-                <ReportStat
-                  icon={TrendingDown}
-                  label="Egresos"
-                  value={formatExpenseCurrency(report?.totalExpenses ?? 0)}
-                  className="col-span-2 sm:col-span-1"
-                />
-              </>
-            )}
+          <BalanceHero
+            label="Ganancia del mes"
+            income={toNumber(report?.totalRevenue)}
+            expenses={toNumber(report?.totalExpenses)}
+            net={toNumber(report?.netBalance ?? report?.totalRevenue)}
+            isLoading={isLoading}
+          />
+          <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
+            <IncomeSources data={report} isLoading={isLoading} />
+            <PaymentSplit cash={monthlyPayments.cash} yape={monthlyPayments.yape} isLoading={isLoading} />
           </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <PageCard title="Ingresos del mes">
-              {isLoading ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, index) => (
-                    <Skeleton key={index} className="h-12 rounded-lg" />
-                  ))}
-                </div>
-              ) : (
-                <ReportRows rows={incomeRows} />
-              )}
-            </PageCard>
-
-            <PageCard title="Actividad del mes">
-              {isLoading ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, index) => (
-                    <Skeleton key={index} className="h-12 rounded-lg" />
-                  ))}
-                </div>
-              ) : (
-                <ReportRows rows={activityRows} />
-              )}
-            </PageCard>
-          </div>
-
-          <PageCard title="Egresos del mes">
-            {isLoading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <Skeleton key={index} className="h-14 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : monthlyExpenses.length ? (
-              <>
-                <div className="grid gap-3 md:hidden">
-                  {monthlyExpenses.map((expense) => (
-                    <ReportExpenseMobileCard
-                      key={expense.id}
-                      expense={expense}
-                      canViewAudit={canViewAudit}
-                    />
-                  ))}
-                </div>
-                <div className="hidden overflow-x-auto rounded-xl border md:block">
-                  <table className="w-full min-w-[760px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        <th className="py-3 pl-4 pr-4 font-medium">Fecha</th>
-                        <th className="py-3 pr-4 font-medium">Categoría</th>
-                        <th className="py-3 pr-4 font-medium">Detalle</th>
-                        {canViewAudit && (
-                          <th className="py-3 pr-4 font-medium">Registrado por</th>
-                        )}
-                          <th className="py-3 pr-4 font-medium">Pago</th>
-                        <th className="py-3 pr-4 font-medium">Caja</th>
-                        <th className="py-3 pr-4 font-medium text-right">Monto</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {monthlyExpenses.map((expense) => (
-                        <tr key={expense.id} className="border-b border-border/70 transition-colors last:border-0 hover:bg-muted/40">
-                          <td className="py-3 pl-4 pr-4 whitespace-nowrap">
-                            {formatDate(expense.createdAt)}
-                          </td>
-                          <td className="py-3 pr-4">
-                            <Badge variant="secondary">
-                              {EXPENSE_CATEGORY_LABELS[expense.category] ?? expense.category}
-                            </Badge>
-                          </td>
-                          <td className="py-3 pr-4">
-                            {expense.note ?? expense.productName ?? "Egreso"}
-                          </td>
-                          {canViewAudit && (
-                            <td className="py-3 pr-4">{expense.createdByName ?? "—"}</td>
-                          )}
-                          <td className="py-3 pr-4 whitespace-nowrap">
-                            {formatPaymentMethod(expense)}
-                          </td>
-                          <td className="py-3 pr-4 whitespace-nowrap">
-                            {expense.paidFromCashRegister ? "Sale de caja" : "Fuera de caja"}
-                          </td>
-                          <td className="py-3 pr-4 text-right font-medium text-destructive">
-                            -{formatCurrency(expense.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">No hay egresos en este mes.</p>
-            )}
-          </PageCard>
-
-          <PageCard title="Movimientos del mes">
-            {isLoading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 5 }).map((_, index) => (
-                  <Skeleton key={index} className="h-14 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : displayedMonthlyMovements.length ? (
-              <>
-                <div className="grid gap-3 md:hidden">
-                  {paginatedMonthlyMovements.map((movement) => (
-                    <ReportMovementMobileCard
-                      key={movement.id}
-                      movement={movement}
-                      canViewAudit={canViewAudit}
-                    />
-                  ))}
-                </div>
-                <div className="hidden overflow-x-auto rounded-xl border md:block">
-                  <table className="w-full min-w-[760px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        <th className="py-3 pl-4 pr-4 font-medium">Fecha</th>
-                        <th className="py-3 pr-4 font-medium">Tipo</th>
-                        <th className="py-3 pr-4 font-medium">Descripción</th>
-                        <th className="py-3 pr-4 font-medium">Cliente</th>
-                        {canViewAudit && (
-                          <th className="py-3 pr-4 font-medium">Realizado por</th>
-                        )}
-                        <th className="py-3 pr-4 font-medium">Pago</th>
-                        <th className="py-3 pr-4 font-medium text-right">Cantidad</th>
-                        <th className="py-3 pr-4 font-medium text-right">Monto</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedMonthlyMovements.map((movement) => (
-                        <tr key={movement.id} className="border-b border-border/70 transition-colors last:border-0 hover:bg-muted/40">
-                          <td className="py-3 pl-4 pr-4 whitespace-nowrap">
-                            {formatDate(movement.createdAt)}
-                          </td>
-                          <td className="py-3 pr-4">
-                            <Badge variant="secondary">
-                              {MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}
-                            </Badge>
-                          </td>
-                          <td className="py-3 pr-4">{movement.description}</td>
-                          <td className="py-3 pr-4">{movement.clientName ?? "—"}</td>
-                          {canViewAudit && (
-                            <td className="py-3 pr-4">{movement.createdByName ?? "—"}</td>
-                          )}
-                          <td className="py-3 pr-4 whitespace-nowrap">
-                            {formatPaymentMethod(movement)}
-                          </td>
-                          <td className="py-3 pr-4 text-right">{movement.quantity}</td>
-                          <td className="py-3 pr-4 text-right font-medium">
-                            {formatCurrency(movement.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {renderMonthlyMovementsPagination()}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">No hay movimientos en este mes.</p>
-            )}
-          </PageCard>
+          <ExpenseList
+            title="¿En qué se gastó?"
+            expenses={report?.expenses ?? []}
+            isLoading={isLoading}
+            canViewAudit={canViewAudit}
+            emptyText="No hubo gastos este mes."
+          />
         </>
       )}
     </div>

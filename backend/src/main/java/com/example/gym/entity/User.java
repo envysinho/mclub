@@ -40,6 +40,13 @@ public class User {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(length = 30)
+    private String phone;
+
+    // Small profile photo, resized in the browser and stored as a data URL.
+    @Column(name = "avatar", columnDefinition = "TEXT")
+    private String avatar;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -90,6 +97,22 @@ public class User {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getAvatar() {
+        return avatar;
+    }
+
+    public void setAvatar(String avatar) {
+        this.avatar = avatar;
     }
 
     public Instant getCreatedAt() {

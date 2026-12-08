@@ -1,20 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import {
-  CalendarCheck,
-  Camera,
   CheckCircle2,
+  Hourglass,
   LoaderCircle,
+  QrCode,
   RefreshCcw,
-  ScanLine,
   ShieldX,
 } from "@/next/components/icons";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
-import { Button } from "@/next/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { validateMembershipToken } from "@/lib/api";
 import { formatDate } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 
 const DUPLICATE_SCAN_WINDOW_MS = 4000;
 const FRONT_CAMERA_CONSTRAINTS = {
@@ -46,12 +43,50 @@ function formatAttendanceTime(dateString) {
   }).format(new Date(dateString));
 }
 
-function isPendingMembership(result) {
-  return result?.status === "PENDING";
+const RESULT_VISIBLE_MS = 8000;
+
+const VIEWFINDER_CORNERS = [
+  "top-0 left-0 border-t-4 border-l-4 rounded-tl-3xl",
+  "top-0 right-0 border-t-4 border-r-4 rounded-tr-3xl",
+  "bottom-0 left-0 border-b-4 border-l-4 rounded-bl-3xl",
+  "bottom-0 right-0 border-b-4 border-r-4 rounded-br-3xl",
+];
+
+/** Valid → green welcome, scheduled → orange, anything else → red. */
+function resultOutcome(result) {
+  if (result.status === "PENDING") {
+    return {
+      icon: Hourglass,
+      title: "Membresía pendiente",
+      panel: "bg-ios-orange/14",
+      circle: "bg-ios-orange text-white",
+      text: "text-ios-orange",
+      corner: "border-ios-orange",
+    };
+  }
+  if (result.valid) {
+    return {
+      icon: CheckCircle2,
+      title: "¡Bienvenido!",
+      panel: "bg-ios-green/14",
+      circle: "bg-ios-green text-white",
+      text: "text-ios-green",
+      corner: "border-ios-green",
+    };
+  }
+  return {
+    icon: ShieldX,
+    title: "Acceso denegado",
+    panel: "bg-ios-red/12",
+    circle: "bg-ios-red text-white",
+    text: "text-ios-red",
+    corner: "border-ios-red",
+  };
 }
 
 function MembershipQrContinuous() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const isAccessUser = user?.role === "ACCESS";
   const videoRef = useRef(null);
   const controlsRef = useRef(null);
   const cameraSessionRef = useRef(0);
@@ -189,149 +224,121 @@ function MembershipQrContinuous() {
     return () => stopCamera();
   }, [startCamera, stopCamera]);
 
-  const statusBadge = useMemo(() => {
-    if (!result) {
-      return null;
-    }
+  // Kiosk: after a while the result clears so the next member sees the instructions again.
+  useEffect(() => {
+    if (!result && !validationError) return undefined;
+    const timeout = setTimeout(() => {
+      setResult(null);
+      setValidationError(null);
+      setScanMessage("Apunta la cámara hacia el QR de la membresía.");
+    }, RESULT_VISIBLE_MS);
+    return () => clearTimeout(timeout);
+  }, [result, validationError]);
 
-    if (isPendingMembership(result)) {
-      return (
-        <Badge className="h-7 bg-amber-500/15 px-3 text-sm text-amber-700 hover:bg-amber-500/15">
-          Pendiente
-        </Badge>
-      );
-    }
-
-    return result.valid ? (
-      <Badge className="h-7 bg-emerald-500/15 px-3 text-sm text-emerald-700 hover:bg-emerald-500/15">
-        Válido
-      </Badge>
-    ) : (
-      <Badge variant="destructive" className="h-7 px-3 text-sm">
-        Inválido
-      </Badge>
-    );
-  }, [result]);
+  const outcome = result ? resultOutcome(result) : null;
+  const OutcomeIcon = outcome?.icon;
 
   return (
-    <PageCard>
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="shrink-0 rounded-xl bg-primary/10 p-2 text-primary">
-              <Camera className="size-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-semibold sm:text-xl">Asistencia</h2>
-            </div>
-          </div>
-          <Badge
-            className={
-              isScanning
-                ? "shrink-0 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15"
-                : "shrink-0"
-            }
-            variant={isScanning ? "default" : "outline"}
-          >
-            {isScanning ? "Cámara activa" : "Sin cámara"}
-          </Badge>
+    // One screen, no scroll: camera + result side by side on tablets, stacked on phones.
+    <div
+      className={cn(
+        "grid min-h-[24rem] grid-rows-[minmax(0,1fr)_auto] gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:grid-rows-1 lg:gap-4",
+        isAccessUser
+          ? "h-[calc(100dvh-6.5rem)] sm:h-[calc(100dvh-7rem)]"
+          : "h-[calc(100dvh-13rem)] sm:h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-7.5rem)]"
+      )}
+    >
+      <div className="relative min-h-0 overflow-hidden rounded-3xl bg-black shadow-soft">
+        <video ref={videoRef} className="absolute inset-0 size-full object-cover" muted playsInline />
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 aspect-square w-[min(60%,20rem)] -translate-x-1/2 -translate-y-1/2"
+        >
+          {VIEWFINDER_CORNERS.map((corner) => (
+            <span
+              key={corner}
+              className={cn(
+                "absolute size-10 transition-colors",
+                outcome ? outcome.corner : isScanning ? "border-white" : "border-white/25",
+                corner
+              )}
+            />
+          ))}
         </div>
 
-        <div className="relative overflow-hidden rounded-2xl border bg-black">
-          <video
-            ref={videoRef}
-            className="h-[340px] w-full object-cover sm:h-[560px]"
-            muted
-            playsInline
-          />
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="h-48 w-48 rounded-3xl border-2 border-white/80 shadow-[0_0_0_999px_rgba(0,0,0,0.28)] sm:h-64 sm:w-64" />
-          </div>
-          <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-sm text-white">
-            {isValidating ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : (
-              <ScanLine className="size-4" />
-            )}
-            <span>{isValidating ? "Validando" : "Escaneando"}</span>
-          </div>
+        <div className="glass absolute top-3 left-3 flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-medium text-white dark:text-white">
+          {isValidating ? (
+            <LoaderCircle className="size-4 animate-spin" />
+          ) : (
+            <span className={cn("size-2 rounded-full", isScanning ? "animate-pulse bg-ios-green" : "bg-white/40")} />
+          )}
+          {isValidating ? "Validando" : isScanning ? "Cámara activa" : "Sin cámara"}
         </div>
 
-        {result ? (
-          <div className="rounded-xl border bg-background p-5">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <p className="text-sm text-muted-foreground">Cliente</p>
-                <h3 className="break-words text-4xl font-semibold leading-tight">
-                  {result.clientName}
-                </h3>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {statusBadge}
-                {result.valid ? (
-                  <CheckCircle2 className="size-5 text-emerald-600" />
-                ) : (
-                  <ShieldX className="size-5 text-destructive" />
-                )}
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-              <p>{result.message}</p>
-              <p>Plan {result.planName}</p>
-              <p>{formatDate(result.startDate)} - {formatDate(result.endDate)}</p>
-              <p>
-                {result.attendance
-                  ? `Asistencia ${formatAttendanceTime(result.attendance.checkedInAt)}`
-                  : "Asistencia pendiente"}
-              </p>
-            </div>
-
-            {result.attendance && (
-              <div className="mt-4 flex items-center gap-2 rounded-xl border bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
-                <CalendarCheck className="size-4" />
-                <span>
-                  Registro de asistencia guardado
-                  {result.attendance.registeredByName
-                    ? ` por ${result.attendance.registeredByName}`
-                    : ""}
-                  .
-                </span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 p-6 text-center text-muted-foreground">
-            {validationError ? (
-              <>
-                <ShieldX className="size-10 text-destructive" />
-                <div className="space-y-1">
-                  <p className="font-medium text-destructive">{validationError}</p>
-                  <p className="text-sm">Muestra otro QR o intenta nuevamente.</p>
-                </div>
-              </>
-            ) : (
-              <>
-                <ScanLine className="size-10" />
-                <p>La validación aparecerá al leer el primer QR.</p>
-              </>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">{scanMessage}</p>
-          {cameraError && (
-            <Button type="button" variant="outline" size="sm" onClick={startCamera}>
+        {cameraError && (
+          <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-4 pt-10 pb-4 text-center">
+            <p className="text-sm font-medium text-ios-red" role="alert">
+              {cameraError}
+            </p>
+            <button
+              type="button"
+              onClick={startCamera}
+              className="glass flex h-11 items-center gap-2 rounded-full px-5 text-base font-medium text-white transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring dark:text-white"
+            >
               <RefreshCcw className="size-4" />
               Reintentar
-            </Button>
-          )}
-        </div>
-
-        {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}
+            </button>
+          </div>
+        )}
       </div>
-    </PageCard>
+
+      <div
+        aria-live="polite"
+        className={cn(
+          "flex min-h-0 flex-col items-center justify-center gap-3 rounded-3xl p-5 text-center shadow-soft transition-colors duration-300 sm:p-6 lg:gap-4",
+          outcome ? outcome.panel : "bg-card"
+        )}
+      >
+        {outcome ? (
+          <>
+            <span className={cn("flex size-16 items-center justify-center rounded-full lg:size-24", outcome.circle)}>
+              <OutcomeIcon className="size-9 lg:size-14" weight="fill" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <p className={cn("text-sm font-semibold uppercase tracking-wide", outcome.text)}>{outcome.title}</p>
+              <h2 className="text-2xl leading-tight font-bold tracking-tight break-words lg:text-4xl">
+                {result.clientName}
+              </h2>
+              <p className="text-base text-muted-foreground">
+                {result.planName} · vence {formatDate(result.endDate)}
+              </p>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {result.attendance
+                ? `Asistencia registrada a las ${formatAttendanceTime(result.attendance.checkedInAt)}`
+                : result.message}
+            </p>
+          </>
+        ) : validationError ? (
+          <>
+            <span className="flex size-16 items-center justify-center rounded-full bg-ios-red/12 text-ios-red lg:size-24">
+              <ShieldX className="size-9 lg:size-14" weight="fill" />
+            </span>
+            <p className="text-lg font-semibold">{validationError}</p>
+            <p className="text-sm text-muted-foreground">Muestra el QR otra vez.</p>
+          </>
+        ) : (
+          <>
+            <span className="flex size-16 items-center justify-center rounded-full bg-ios-indigo/12 text-ios-indigo lg:size-24">
+              <QrCode className="size-9 lg:size-14" weight="fill" />
+            </span>
+            <h2 className="text-xl font-bold tracking-tight lg:text-3xl">Muestra tu QR a la cámara</h2>
+            <p className="text-sm text-muted-foreground lg:text-base">{scanMessage}</p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

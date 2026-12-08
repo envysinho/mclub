@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  QrCode,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   Copy,
+  CreditCard,
   KeyRound,
-  LayoutGrid,
-  List,
   Loader2,
   MessageCircle,
   Pencil,
@@ -13,21 +14,24 @@ import {
   RefreshCw,
   Trash2,
   UserPlus,
+  Users,
 } from "@/next/components/icons";
 import DeleteConfirmationDialog from "@/next/components/DeleteConfirmationDialog";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
-import { Button } from "@/next/components/ui/button";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
+import FilterTabs from "@/next/components/FilterTabs";
+import MembershipQrCard from "@/next/components/MembershipQrCard";
+import { copyWithToast } from "@/next/components/Toast";
 import {
-  Pagination,
-  PaginationButton,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/next/components/ui/pagination";
+  FormDate,
+  fieldInputClass,
+  FormRow,
+  FormSection,
+  FormSelect,
+  groupRowClass,
+  IosSwitch,
+  SheetIntro,
+  SheetSubmit,
+} from "@/next/components/ios-form";
+import { Button } from "@/next/components/ui/button";
 import {
   Sheet,
   SheetContent,
@@ -40,6 +44,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   createClient,
   createMembershipPlan,
+  createMembershipQrDownloadLink,
   deleteClient,
   deleteMembershipPlan,
   listClientAttendances,
@@ -57,11 +62,10 @@ import {
   fullName,
   PAYMENT_METHOD_LABELS,
 } from "@/lib/constants";
-import { useIsMobile } from "@/next/hooks/use-mobile";
+import { normalizeSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
-import { isDarkTone, TONE_CLASSES, toneForIndex } from "@/lib/tones";
-import { getInitials, Segmented } from "@/next/components/sale/SaleFormParts";
-import ItemActions from "@/next/components/ItemActions";
+import { buildWhatsappReminderUrl, getMembershipDaysRemaining } from "@/lib/memberships";
+import { getInitials } from "@/next/components/sale/SaleFormParts";
 
 const EMPTY_CLIENT = {
   firstName: "",
@@ -96,8 +100,19 @@ const EMPTY_MEMBERSHIP_EDIT_FORM = {
   endDate: "",
 };
 
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
-const CLIENTS_PAGE_SIZE = 13;
+const CLIENTS_PAGE_SIZE = 20;
+const CLIENT_FILTERS = [
+  { value: "all", label: "Todos" },
+  { value: "expiring", label: "Por vencer" },
+  { value: "without", label: "Sin membresía" },
+];
+const rowActionClass =
+  "inline-flex size-9 items-center justify-center rounded-full bg-foreground/6 text-primary transition-transform outline-none active:scale-90 focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground disabled:opacity-50 disabled:active:scale-100";
+
+const CLIENT_FILTER_KINDS = {
+  expiring: ["warning", "urgent"],
+  without: ["expired", "none"],
+};
 const TEXT_ONLY_INPUT_PATTERN = /[^\p{L}\s]/gu;
 const TEXT_ONLY_VALUE_PATTERN = /^[\p{L}\s]+$/u;
 const NINE_DIGIT_PHONE_PATTERN = /^\d{9}$/;
@@ -183,6 +198,39 @@ function formatExpiredDate(dateValue) {
   return new Intl.DateTimeFormat("es-PE", options).format(date).replace(/\./g, "");
 }
 
+const longDateFormatter = new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long", year: "numeric" });
+
+function formatLongDate(dateValue) {
+  if (!dateValue) return "—";
+  const date = parseDateOnly(dateValue);
+  return Number.isNaN(date.getTime()) ? "—" : longDateFormatter.format(date);
+}
+
+/** Plain-language countdown for the detail sheet: "Quedan 12 días", "Vence hoy"… */
+function daysLeftText(client) {
+  const days = getMembershipDaysRemaining(client);
+  if (!Number.isFinite(days)) return null;
+  if (days < 0) return "Ya venció";
+  if (days === 0) return "Vence hoy";
+  if (days === 1) return "Queda 1 día";
+  return `Quedan ${days} días`;
+}
+
+/** One line of the client's membership summary: label left, date right, optional note under it. */
+function DetailDateRow({ label, value, note, noteClass, expired = false }) {
+  return (
+    <div className={cn("flex min-h-12 items-center justify-between gap-3 px-4 py-2", expired && "text-ios-red")}>
+      <span className="shrink-0 text-base">{label}</span>
+      <span className="min-w-0 text-right">
+        <span className={cn("block text-base tabular-nums", expired ? "font-medium" : "text-muted-foreground")}>
+          {value}
+        </span>
+        {note && <span className={cn("block text-[13px]", noteClass ?? "text-muted-foreground")}>{note}</span>}
+      </span>
+    </div>
+  );
+}
+
 function formatDateInput(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -244,26 +292,13 @@ function buildMixedPaymentPayload(form, total) {
   return { yapeAmount: yape, cashAmount: cash };
 }
 
-function getMembershipDaysRemaining(client) {
-  if (!client.activeMembership?.endDate) {
-    return Number.POSITIVE_INFINITY;
-  }
-
-  const endTime = new Date(client.activeMembership.endDate).getTime();
-  if (Number.isNaN(endTime)) {
-    return Number.POSITIVE_INFINITY;
-  }
-
-  return Math.ceil((endTime - Date.now()) / DAY_IN_MS);
-}
-
 const MEMBERSHIP_STATE_STYLES = {
-  active: { pill: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-500" },
-  warning: { pill: "bg-amber-500/15 text-amber-700 dark:text-amber-300", dot: "bg-amber-500" },
-  urgent: { pill: "bg-red-500/12 text-red-700 dark:text-red-300", dot: "bg-red-500" },
+  active: { pill: "bg-ios-green/14 text-ios-green", dot: "bg-ios-green" },
+  warning: { pill: "bg-ios-orange/14 text-ios-orange", dot: "bg-ios-orange" },
+  urgent: { pill: "bg-ios-red/12 text-ios-red", dot: "bg-ios-red" },
   pending: { pill: "bg-primary/12 text-primary", dot: "bg-primary" },
-  expired: { pill: "bg-muted text-red-600 dark:text-red-400", dot: "bg-red-500" },
-  none: { pill: "bg-muted text-muted-foreground", dot: "bg-muted-foreground/50" },
+  expired: { pill: "bg-foreground/6 text-ios-red", dot: "bg-ios-red" },
+  none: { pill: "bg-foreground/6 text-muted-foreground", dot: "bg-muted-foreground/50" },
 };
 
 /**
@@ -283,8 +318,14 @@ function getMembershipState(client) {
     const days = getMembershipDaysRemaining(client);
     const plan = membership.planName;
     if (Number.isFinite(days) && days <= 7) {
-      const when = days <= 0 ? "vence hoy" : days === 1 ? "vence mañana" : `vence en ${days} días`;
-      return { kind: days <= 3 ? "urgent" : "warning", label: `${plan} · ${when}` };
+      // Short enough for one line on a phone, and still the exact day.
+      const label =
+        days <= 0
+          ? "Vence hoy"
+          : days === 1
+            ? `Vence mañana (${formatExpiredDate(membership.endDate)})`
+            : `Vence ${formatExpiredDate(membership.endDate)} · ${days} días`;
+      return { kind: days <= 3 ? "urgent" : "warning", label };
     }
     return { kind: "active", label: `${plan} · vence ${formatExpiredDate(membership.endDate)}` };
   }
@@ -302,7 +343,7 @@ function MembershipStatePill({ client, className }) {
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-left text-xs font-medium",
         styles.pill,
         className
       )}
@@ -311,31 +352,6 @@ function MembershipStatePill({ client, className }) {
       <span className="truncate">{state.label}</span>
     </span>
   );
-}
-
-function normalizeWhatsappPhone(phone) {
-  const digits = String(phone ?? "").replace(/\D/g, "");
-
-  if (!digits) {
-    return null;
-  }
-
-  if (digits.length === 9) {
-    return `51${digits}`;
-  }
-
-  if (digits.startsWith("51")) {
-    return digits;
-  }
-
-  return null;
-}
-
-function formatReminderDate(dateString) {
-  if (!dateString) return "—";
-  return new Intl.DateTimeFormat("es-PE", {
-    dateStyle: "medium",
-  }).format(new Date(dateString));
 }
 
 function formatAttendanceDay(dateString) {
@@ -356,91 +372,8 @@ function formatAttendanceTime(dateString) {
   }).format(new Date(dateString));
 }
 
-function buildWhatsappReminderUrl(client) {
-  const phone = normalizeWhatsappPhone(client.phone);
-  const membership = client.activeMembership;
-
-  if (!phone || !membership) {
-    return null;
-  }
-
-  const message = `Hola ${fullName(client)}. Le recordamos que su mensualidad está próxima a vencer el ${formatReminderDate(membership.endDate)}. Le invitamos a renovar su membresía para continuar entrenando sin interrupciones.
-
-Gracias por confiar en nosotros. ¡Lo esperamos!
-
-M CLUB GYM
-Crea tu mejor versión.`;
-  const params = new URLSearchParams({ text: message });
-
-  return `https://wa.me/${phone}?${params.toString()}`;
-}
-
-function PlanActions({ plan, tone, onEdit, onDelete }) {
-  return (
-    <ItemActions
-      name={plan.name}
-      noun="plan"
-      tone={tone}
-      onEdit={() => onEdit(plan)}
-      onDelete={() => onDelete(plan)}
-    />
-  );
-}
-
-function PlanToneCard({ plan, tone, canManage, onEdit, onDelete }) {
-  return (
-    <div
-      className={cn(
-        "flex min-h-48 flex-col justify-between gap-4 rounded-3xl p-5 shadow-soft",
-        TONE_CLASSES[tone]
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 truncate text-lg font-semibold tracking-tight">{plan.name}</h3>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums",
-            isDarkTone(tone) ? "bg-white/15" : "bg-foreground/5"
-          )}
-        >
-          {plan.durationDays} {plan.durationDays === 1 ? "día" : "días"}
-        </span>
-      </div>
-      <div className="space-y-1">
-        <p className="text-3xl font-semibold tracking-tight tabular-nums">{formatCurrency(plan.price)}</p>
-        <p className="line-clamp-2 text-sm opacity-70">{plan.description || "Sin descripción"}</p>
-      </div>
-      {canManage && (
-        <div className="flex justify-end">
-          <PlanActions plan={plan} tone={tone} onEdit={onEdit} onDelete={onDelete} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PlanRow({ plan, canManage, onEdit, onDelete }) {
-  return (
-    <li className="flex items-center gap-3 border-b border-border/70 py-3.5 last:border-0 sm:gap-4">
-      <div className="flex w-16 shrink-0 flex-col items-center rounded-xl bg-muted px-2 py-1.5 text-center">
-        <span className="text-sm font-semibold tabular-nums">{plan.durationDays}</span>
-        <span className="text-[11px] text-muted-foreground">{plan.durationDays === 1 ? "día" : "días"}</span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{plan.name}</p>
-        <p className="truncate text-sm text-muted-foreground">{plan.description || "Sin descripción"}</p>
-      </div>
-      <strong className="shrink-0 text-sm font-semibold tabular-nums sm:text-base">
-        {formatCurrency(plan.price)}
-      </strong>
-      {canManage && <PlanActions plan={plan} onEdit={onEdit} onDelete={onDelete} />}
-    </li>
-  );
-}
-
-function Clients({ module = "clients", searchQuery = "" }) {
+function Clients({ module = "clients", searchQuery = "", pendingAction = null, onActionHandled }) {
   const { logout, user } = useAuth();
-  const isMobile = useIsMobile();
   const [clients, setClients] = useState([]);
   const [plans, setPlans] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -466,14 +399,15 @@ function Clients({ module = "clients", searchQuery = "" }) {
   const [editingClient, setEditingClient] = useState(null);
   const [clientForm, setClientForm] = useState(EMPTY_CLIENT);
   const [membershipEditForm, setMembershipEditForm] = useState(EMPTY_MEMBERSHIP_EDIT_FORM);
-  const [clientView, setClientView] = useState("list");
-  const [clientPage, setClientPage] = useState(1);
+  const [clientFilter, setClientFilter] = useState("all");
+  const [visibleClientCount, setVisibleClientCount] = useState(CLIENTS_PAGE_SIZE);
+  const [detailClientId, setDetailClientId] = useState(null);
+  const [qrMembership, setQrMembership] = useState(null);
   const [updatingClientStatusId, setUpdatingClientStatusId] = useState(null);
 
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null);
   const [planForm, setPlanForm] = useState(EMPTY_PLAN);
-  const [planView, setPlanView] = useState("grid");
 
   const handleUnauthorized = useCallback(() => {
     logout();
@@ -500,14 +434,8 @@ function Clients({ module = "clients", searchQuery = "" }) {
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    if (module === "memberships" && isMobile) {
-      setPlanView("list");
-    }
-  }, [isMobile, module]);
-
   const sortedClients = useMemo(() => {
-    const normalizedSearch = searchQuery.trim().toLocaleLowerCase("es");
+    const normalizedSearch = normalizeSearch(searchQuery.trim());
     const filteredClients = normalizedSearch
       ? clients.filter((client) =>
           [
@@ -519,7 +447,7 @@ function Clients({ module = "clients", searchQuery = "" }) {
             client.activeMembership?.planName,
           ]
             .filter(Boolean)
-            .some((value) => String(value).toLocaleLowerCase("es").includes(normalizedSearch))
+            .some((value) => normalizeSearch(value).includes(normalizedSearch))
         )
       : clients;
 
@@ -535,15 +463,25 @@ function Clients({ module = "clients", searchQuery = "" }) {
       });
   }, [clients, searchQuery]);
 
-  const totalClientPages = Math.max(1, Math.ceil(sortedClients.length / CLIENTS_PAGE_SIZE));
-  const clientPageStart = (clientPage - 1) * CLIENTS_PAGE_SIZE;
-  const paginatedClients = sortedClients.slice(
-    clientPageStart,
-    clientPageStart + CLIENTS_PAGE_SIZE
-  );
-  const clientPageNumbers = Array.from({ length: totalClientPages }, (_, index) => index + 1);
-  const visibleClientStart = sortedClients.length ? clientPageStart + 1 : 0;
-  const visibleClientEnd = Math.min(clientPageStart + CLIENTS_PAGE_SIZE, sortedClients.length);
+  const filteredClients = useMemo(() => {
+    const kinds = CLIENT_FILTER_KINDS[clientFilter];
+    return kinds
+      ? sortedClients.filter((client) => kinds.includes(getMembershipState(client).kind))
+      : sortedClients;
+  }, [sortedClients, clientFilter]);
+  const visibleClients = filteredClients.slice(0, visibleClientCount);
+  const hiddenClientCount = filteredClients.length - visibleClients.length;
+  const activeClientsByPlan = useMemo(() => {
+    const counts = new Map();
+    clients.forEach((client) => {
+      const planId = client.activeMembership?.planId;
+      if (planId && client.activeMembership.status !== "PENDING") {
+        counts.set(planId, (counts.get(planId) ?? 0) + 1);
+      }
+    });
+    return counts;
+  }, [clients]);
+  const detailClient = clients.find((client) => client.id === detailClientId) ?? null;
   const paymentMethodOptions = Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => ({
     value,
     label,
@@ -553,12 +491,8 @@ function Clients({ module = "clients", searchQuery = "" }) {
   const hasEditableMembership = Boolean(editingClient?.activeMembership);
 
   useEffect(() => {
-    setClientPage((currentPage) => Math.min(currentPage, totalClientPages));
-  }, [totalClientPages]);
-
-  useEffect(() => {
-    setClientPage(1);
-  }, [searchQuery]);
+    setVisibleClientCount(CLIENTS_PAGE_SIZE);
+  }, [searchQuery, clientFilter]);
 
   const resetClientForm = () => {
     setClientForm(EMPTY_CLIENT);
@@ -876,12 +810,7 @@ function Clients({ module = "clients", searchQuery = "" }) {
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(accessToken);
-      setError(null);
-    } catch {
-      setError("No se pudo copiar el token de la membresía");
-    }
+    await copyWithToast(accessToken, "Token copiado");
   };
 
   const handleClientStatusChange = async (client) => {
@@ -932,26 +861,6 @@ function Clients({ module = "clients", searchQuery = "" }) {
     }
   };
 
-  const renderClientStatusBadge = (client) =>
-    client.active !== false ? (
-      <Badge className="w-fit shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-500">
-        Activo
-      </Badge>
-    ) : (
-      <Badge variant="outline" className="w-fit shrink-0">
-        Inactivo
-      </Badge>
-    );
-
-  const renderClientMembershipSummary = (client) => (
-    <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2.5">
-      <span className="text-xs text-muted-foreground">Membresía</span>
-      <MembershipStatePill client={client} />
-    </div>
-  );
-
-  const renderClientMembershipInline = (client) => <MembershipStatePill client={client} />;
-
   const renderClientStatusSwitch = (client) => {
     const isActive = client.active !== false;
     const isUpdating = updatingClientStatusId === client.id;
@@ -964,16 +873,14 @@ function Clients({ module = "clients", searchQuery = "" }) {
         aria-label={`${isActive ? "Inactivar" : "Activar"} a ${fullName(client)}`}
         disabled={isUpdating}
         className={cn(
-          "inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-50",
-          isActive
-            ? "border-emerald-500 bg-emerald-500"
-            : "border-border bg-muted"
+          "inline-flex h-7.5 w-12.5 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-50",
+          isActive ? "bg-ios-green" : "bg-foreground/15"
         )}
         onClick={() => handleClientStatusChange(client)}
       >
         <span
           className={cn(
-            "size-5 rounded-full bg-white shadow-sm transition-transform",
+            "size-6.5 rounded-full bg-white shadow-sm transition-transform",
             isActive ? "translate-x-5" : "translate-x-0"
           )}
         />
@@ -981,110 +888,31 @@ function Clients({ module = "clients", searchQuery = "" }) {
     );
   };
 
-  const renderWhatsappReminderButton = (client) => {
+  const whatsappDisabledReason = (client) => {
+    if (buildWhatsappReminderUrl(client)) return null;
+    if (!client.phone) return "Cliente sin teléfono";
+    if (!client.activeMembership) return "Cliente sin membresía activa";
+    return "Teléfono no válido para WhatsApp";
+  };
+
+  const renewalDisabledReason = (client) => {
+    if (client.active === false) return "Cliente inactivo";
+    if (!client.activeMembership) return "Cliente sin membresía activa";
+    if (!plans.length) return "No hay planes de membresía";
+    return null;
+  };
+
+  const openWhatsappReminder = (client) => {
     const reminderUrl = buildWhatsappReminderUrl(client);
-    const disabledReason = !client.phone
-      ? "Cliente sin teléfono"
-      : !client.activeMembership
-        ? "Cliente sin membresía activa"
-        : "Teléfono no válido para WhatsApp";
-    const title = reminderUrl ? "Enviar recordatorio por WhatsApp" : disabledReason;
-
-    return (
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="outline"
-        className="rounded-full"
-        aria-label={`Enviar recordatorio por WhatsApp a ${fullName(client)}`}
-        title={title}
-        disabled={!reminderUrl}
-        onClick={() => {
-          if (reminderUrl) {
-            window.open(reminderUrl, "_blank", "noopener,noreferrer");
-          }
-        }}
-      >
-        <MessageCircle className="size-4" />
-      </Button>
-    );
+    if (reminderUrl) {
+      window.open(reminderUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
-  const renderRenewalButton = (client) => {
-    const disabledReason = client.active === false
-      ? "Cliente inactivo"
-      : !client.activeMembership
-        ? "Cliente sin membresía activa"
-        : !plans.length
-          ? "No hay planes de membresía"
-          : null;
-    const isDisabled = Boolean(disabledReason);
-
-    return (
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="outline"
-        className="rounded-full"
-        aria-label={`Renovar membresía de ${fullName(client)}`}
-        title={disabledReason ?? "Renovar membresía"}
-        disabled={isDisabled}
-        onClick={() => openRenewalSheet(client)}
-      >
-        <RefreshCw className="size-4" />
-      </Button>
-    );
-  };
-
-  const renderMembershipTokenButton = (client) => {
-    const accessToken = client.activeMembership?.accessToken;
-
-    return (
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="outline"
-        className="rounded-full"
-        aria-label={`Copiar token de membresía de ${fullName(client)}`}
-        title={accessToken ? "Copiar token de membresía" : "Membresía sin token"}
-        disabled={!accessToken}
-        onClick={() => copyMembershipToken(client)}
-      >
-        <KeyRound className="size-4" />
-      </Button>
-    );
-  };
-
-  const renderAttendanceButtons = (client) => {
-    const isRecording = recordingAttendanceId === client.id;
-
-    return (
-      <>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          className="rounded-full"
-          aria-label={`Registrar asistencia de ${fullName(client)}`}
-          title="Registrar asistencia"
-          disabled={isRecording}
-          onClick={() => handleRegisterAttendance(client)}
-        >
-          <CheckCircle2 className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          className="rounded-full"
-          aria-label={`Ver asistencias de ${fullName(client)}`}
-          title="Ver asistencias"
-          onClick={() => openAttendanceHistory(client)}
-        >
-          <CalendarDays className="size-4" />
-        </Button>
-      </>
-    );
+  // Actions started from the client card close it first, so their own sheet or notice is visible.
+  const fromDetail = (action) => (client) => {
+    setDetailClientId(null);
+    action(client);
   };
 
   const isClientsModule = module === "clients";
@@ -1093,23 +921,45 @@ function Clients({ module = "clients", searchQuery = "" }) {
   const canRenewMemberships = user?.role === "SUDO" || user?.role === "ADMIN" || user?.role === "USER";
   const canManageCatalog = user?.role === "SUDO" || user?.role === "ADMIN";
   const canViewAudit = user?.role === "SUDO" || user?.role === "ADMIN";
+
+  // "Renovar" from the Inicio: open the renewal sheet for that client once clients and plans are loaded.
+  useEffect(() => {
+    if (pendingAction?.type !== "renew" || isLoading) return;
+    const target = clients.find((client) => client.id === pendingAction.clientId);
+    if (target && canRenewMemberships) {
+      openRenewalSheet(target);
+    }
+    onActionHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAction, isLoading, clients]);
+
+  // "Nuevo cliente" from the bottom bar's "+" menu (see BottomNav): open the form once, then consume it.
+  useEffect(() => {
+    if (pendingAction !== "newClient") return;
+    if (isClientsModule && canManageClients) {
+      resetClientForm();
+      setShowClientForm(true);
+    }
+    onActionHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAction]);
   const canViewMembershipTokens = user?.role === "SUDO";
 
   return (
     <div className="flex flex-col gap-4">
-      <PageCard>
+      <>
         {error && (
-          <p className="mb-4 text-sm text-destructive" role="alert">
+          <p className="px-1 text-sm text-destructive" role="alert">
             {error}
           </p>
         )}
         {attendanceNotice && (
-          <p className="mb-4 text-sm text-emerald-500" role="status">
+          <p className="rounded-2xl bg-ios-green/14 px-4 py-3 text-sm font-medium text-ios-green" role="status">
             {attendanceNotice}
           </p>
         )}
         {renewalNotice && (
-          <p className="mb-4 text-sm text-emerald-500" role="status">
+          <p className="rounded-2xl bg-ios-green/14 px-4 py-3 text-sm font-medium text-ios-green" role="status">
             {renewalNotice}
           </p>
         )}
@@ -1142,6 +992,237 @@ function Clients({ module = "clients", searchQuery = "" }) {
         />
 
         <Sheet
+          open={Boolean(qrMembership)}
+          onOpenChange={(open) => {
+            if (!open) setQrMembership(null);
+          }}
+        >
+          <SheetContent presentation="card">
+            <SheetIntro
+              icon={QrCode}
+              tintClass="bg-ios-indigo/12 text-ios-indigo"
+              title="QR de membresía"
+              description={qrMembership ? `${qrMembership.clientName} · ${qrMembership.planName}` : undefined}
+            />
+            <div className="px-4 pb-6">
+              {qrMembership && (
+                <MembershipQrCard
+                  minimal
+                  membership={qrMembership}
+                  onCreateQrLink={(membershipId, data) =>
+                    createMembershipQrDownloadLink(membershipId, data, handleUnauthorized)
+                  }
+                  onCopyToken={(value) => copyWithToast(value, "Token copiado")}
+                />
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
+
+        <Sheet
+          open={Boolean(detailClient)}
+          onOpenChange={(open) => {
+            if (!open) setDetailClientId(null);
+          }}
+        >
+          <SheetContent presentation="card">
+            {detailClient && (
+              <>
+                <SheetHeader className="items-center gap-2 px-12 pt-2 text-center">
+                  <span
+                    className={cn(
+                      "flex size-20 items-center justify-center rounded-full text-2xl font-semibold",
+                      detailClient.active === false
+                        ? "bg-foreground/6 text-muted-foreground"
+                        : "bg-ios-blue/12 text-ios-blue"
+                    )}
+                    aria-hidden="true"
+                  >
+                    {getInitials(fullName(detailClient))}
+                  </span>
+                  <SheetTitle className="text-xl font-semibold tracking-tight">{fullName(detailClient)}</SheetTitle>
+                  <SheetDescription>
+                    {[detailClient.phone || "Sin teléfono", detailClient.documentId].filter(Boolean).join(" · ")}
+                  </SheetDescription>
+                  <MembershipStatePill client={detailClient} />
+                </SheetHeader>
+
+                <div className="grid gap-5 px-4 pb-6">
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      {
+                        key: "attendance",
+                        label: recordingAttendanceId === detailClient.id ? "Registrando" : "Asistencia",
+                        icon: CheckCircle2,
+                        reason: recordingAttendanceId === detailClient.id ? "Registrando" : null,
+                        onClick: fromDetail(handleRegisterAttendance),
+                      },
+                      {
+                        key: "whatsapp",
+                        label: "WhatsApp",
+                        icon: MessageCircle,
+                        reason: whatsappDisabledReason(detailClient),
+                        onClick: openWhatsappReminder,
+                      },
+                      canRenewMemberships && {
+                        key: "renew",
+                        label: "Renovar",
+                        icon: RefreshCw,
+                        reason: renewalDisabledReason(detailClient),
+                        onClick: fromDetail(openRenewalSheet),
+                      },
+                    ]
+                      .filter(Boolean)
+                      .map(({ key, label, icon: Icon, reason, onClick }) => (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={Boolean(reason)}
+                          title={reason ?? label}
+                          onClick={() => onClick(detailClient)}
+                          className="flex flex-col items-center gap-1.5 rounded-2xl bg-card px-2 py-3 text-xs font-medium text-primary shadow-soft transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground disabled:opacity-60 disabled:active:scale-100"
+                        >
+                          <Icon className="size-6" weight="fill" />
+                          {label}
+                        </button>
+                      ))}
+                  </div>
+
+                  <FormSection title="Membresía">
+                    {detailClient.activeMembership ? (
+                      <>
+                        <DetailDateRow label="Plan" value={detailClient.activeMembership.planName} />
+                        <DetailDateRow
+                          label={detailClient.activeMembership.status === "PENDING" ? "Empieza" : "Empezó"}
+                          value={formatLongDate(detailClient.activeMembership.startDate)}
+                        />
+                        <DetailDateRow
+                          label={(getMembershipDaysRemaining(detailClient) ?? 0) < 0 ? "Venció" : "Vence"}
+                          expired={(getMembershipDaysRemaining(detailClient) ?? 0) < 0}
+                          value={formatLongDate(detailClient.activeMembership.endDate)}
+                          note={
+                            detailClient.activeMembership.status === "PENDING" ||
+                            (getMembershipDaysRemaining(detailClient) ?? 0) < 0
+                              ? null
+                              : daysLeftText(detailClient)
+                          }
+                          noteClass={
+                            (getMembershipDaysRemaining(detailClient) ?? 99) <= 3
+                              ? "text-ios-red"
+                              : (getMembershipDaysRemaining(detailClient) ?? 99) <= 7
+                                ? "text-ios-orange"
+                                : "text-ios-green"
+                          }
+                        />
+                      </>
+                    ) : (
+                      <DetailDateRow
+                        label={detailClient.lastExpiredEndDate ? "Venció" : "Plan"}
+                        expired={Boolean(detailClient.lastExpiredEndDate)}
+                        value={
+                          detailClient.lastExpiredEndDate
+                            ? formatLongDate(detailClient.lastExpiredEndDate)
+                            : "Sin membresía"
+                        }
+                      />
+                    )}
+                    <DetailDateRow label="Cliente desde" value={formatLongDate(detailClient.createdAt)} />
+                  </FormSection>
+
+                  <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-card shadow-soft">
+                    <button
+                      type="button"
+                      className={groupRowClass}
+                      onClick={() => fromDetail(openAttendanceHistory)(detailClient)}
+                    >
+                      <CalendarDays className="size-5 text-muted-foreground" />
+                      <span className="flex-1">Ver asistencias</span>
+                      <ChevronRight className="size-4 text-muted-foreground/70" weight="bold" />
+                    </button>
+                    {detailClient.activeMembership?.accessToken && (
+                      <button
+                        type="button"
+                        className={groupRowClass}
+                        onClick={() => {
+                          const membership = detailClient.activeMembership;
+                          setDetailClientId(null);
+                          setQrMembership({
+                            membershipId: membership.id,
+                            accessToken: membership.accessToken,
+                            qrPayload: membership.accessToken,
+                            valid: membership.status === "ACTIVE",
+                            clientName: fullName(detailClient),
+                            clientPhone: detailClient.phone,
+                            planName: membership.planName,
+                            startDate: membership.startDate,
+                            endDate: membership.endDate,
+                          });
+                        }}
+                      >
+                        <QrCode className="size-5 text-muted-foreground" />
+                        <span className="flex-1">Ver QR</span>
+                        <ChevronRight className="size-4 text-muted-foreground/70" weight="bold" />
+                      </button>
+                    )}
+                    {canViewMembershipTokens && (
+                      <button
+                        type="button"
+                        className={groupRowClass}
+                        disabled={!detailClient.activeMembership?.accessToken}
+                        onClick={() => copyMembershipToken(detailClient)}
+                      >
+                        <KeyRound className="size-5 text-muted-foreground" />
+                        <span className="flex-1">
+                          {detailClient.activeMembership?.accessToken ? "Copiar token de acceso" : "Membresía sin token"}
+                        </span>
+                        <Copy className="size-4 text-muted-foreground/70" />
+                      </button>
+                    )}
+                    {canManageClients && (
+                      <>
+                        <div className="flex min-h-12 items-center gap-3 px-4 text-base">
+                          <CheckCircle2 className="size-5 text-muted-foreground" />
+                          <span className="flex-1">Cliente activo</span>
+                          {renderClientStatusSwitch(detailClient)}
+                        </div>
+                        <button
+                          type="button"
+                          className={groupRowClass}
+                          onClick={() => fromDetail(openEditClient)(detailClient)}
+                        >
+                          <Pencil className="size-5 text-muted-foreground" />
+                          <span className="flex-1">Editar datos y membresía</span>
+                          <ChevronRight className="size-4 text-muted-foreground/70" weight="bold" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {canManageClients && (
+                    <div className="overflow-hidden rounded-2xl bg-card shadow-soft">
+                      <button
+                        type="button"
+                        className={cn(groupRowClass, "text-ios-red")}
+                        onClick={() => fromDetail((client) => setDeleteTarget({ type: "client", item: client }))(detailClient)}
+                      >
+                        <Trash2 className="size-5" />
+                        <span className="flex-1">Eliminar cliente</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {canViewAudit && (
+                    <p className="px-4 text-center text-[13px] text-muted-foreground">
+                      Agregado por {detailClient.createdByName ?? "Sin responsable"}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </SheetContent>
+        </Sheet>
+
+        <Sheet
           open={Boolean(attendanceClient)}
           onOpenChange={(open) => {
             if (!open) {
@@ -1151,64 +1232,72 @@ function Clients({ module = "clients", searchQuery = "" }) {
             }
           }}
         >
-          <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-            <SheetHeader className="border-b pr-12">
-              <SheetTitle>
-                {attendanceClient ? fullName(attendanceClient) : "Asistencias"}
-              </SheetTitle>
-              <SheetDescription>
-                Historial de días registrados. No modifica la vigencia del plan.
-              </SheetDescription>
-            </SheetHeader>
-            <div className="grid gap-4 px-4 pb-4">
-              {attendanceClient && (
-                <Button
-                  type="button"
-                  className="w-full"
-                  disabled={recordingAttendanceId === attendanceClient.id}
-                  onClick={() => handleRegisterAttendance(attendanceClient)}
-                >
-                  <CheckCircle2 />
-                  {recordingAttendanceId === attendanceClient.id
-                    ? "Registrando..."
-                    : "Registrar asistencia de hoy"}
-                </Button>
-              )}
+          <SheetContent presentation="card">
+            {attendanceClient && (
+              <>
+                <SheetIntro
+                  initials={getInitials(fullName(attendanceClient))}
+                  tintClass="bg-ios-blue/12 text-ios-blue"
+                  title={fullName(attendanceClient)}
+                  description="Historial de asistencias. No cambia la vigencia del plan."
+                />
+                <div className="grid gap-5 px-4 pb-6">
+                  <Button
+                    type="button"
+                    className="h-12 w-full rounded-2xl text-base"
+                    disabled={recordingAttendanceId === attendanceClient.id}
+                    onClick={() => handleRegisterAttendance(attendanceClient)}
+                  >
+                    {recordingAttendanceId === attendanceClient.id ? (
+                      <Loader2 className="size-5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="size-5" weight="fill" />
+                    )}
+                    {recordingAttendanceId === attendanceClient.id ? "Registrando..." : "Registrar asistencia de hoy"}
+                  </Button>
 
-              {attendanceError && (
-                <p className="text-sm text-destructive" role="alert">
-                  {attendanceError}
-                </p>
-              )}
+                  {attendanceError && (
+                    <p className="px-4 text-sm text-destructive" role="alert">
+                      {attendanceError}
+                    </p>
+                  )}
 
-              {isLoadingAttendances ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, index) => (
-                    <Skeleton key={index} className="h-16 w-full rounded-xl" />
-                  ))}
-                </div>
-              ) : attendances.length ? (
-                <div className="overflow-hidden rounded-2xl border border-border/70">
-                  {attendances.map((attendance) => (
-                    <div key={attendance.id} className="border-b px-4 py-3 last:border-b-0">
-                      <p className="font-medium capitalize">
-                        {formatAttendanceDay(attendance.attendanceDate)}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Ingreso {formatAttendanceTime(attendance.checkedInAt)}
-                        {attendance.registeredByName
-                          ? ` · Registrado por ${attendance.registeredByName}`
-                          : ""}
-                      </p>
+                  {isLoadingAttendances ? (
+                    <div className="space-y-2">
+                      {Array.from({ length: 4 }).map((_, index) => (
+                        <Skeleton key={index} className="h-14 w-full rounded-2xl" />
+                      ))}
                     </div>
-                  ))}
+                  ) : attendances.length ? (
+                    <FormSection
+                      title="Asistencias"
+                      aside={
+                        <span className="text-[13px] text-muted-foreground tabular-nums">{attendances.length}</span>
+                      }
+                    >
+                      {attendances.map((attendance) => (
+                        <div key={attendance.id} className="flex items-center gap-3 px-4 py-2.5">
+                          <CheckCircle2 className="size-5 shrink-0 text-ios-green" weight="fill" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-base first-letter:uppercase">
+                              {formatAttendanceDay(attendance.attendanceDate)}
+                            </p>
+                            <p className="truncate text-[13px] text-muted-foreground">
+                              Ingreso {formatAttendanceTime(attendance.checkedInAt)}
+                              {attendance.registeredByName ? ` · por ${attendance.registeredByName}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </FormSection>
+                  ) : (
+                    <p className="rounded-2xl bg-card px-4 py-4 text-center text-sm text-muted-foreground shadow-soft">
+                      Este cliente aún no tiene asistencias registradas.
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Este cliente aún no tiene asistencias registradas.
-                </p>
-              )}
-            </div>
+              </>
+            )}
           </SheetContent>
         </Sheet>
 
@@ -1220,209 +1309,181 @@ function Clients({ module = "clients", searchQuery = "" }) {
             }
           }}
         >
-          <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-            <SheetHeader className="border-b pr-12">
-              <SheetTitle>Renovar membresía</SheetTitle>
-              <SheetDescription>
-                Registra la renovación cuando el cliente ya confirmó continuar.
-              </SheetDescription>
-            </SheetHeader>
-
-            <form onSubmit={handleRenewalSubmit} className="grid gap-4 px-4 pb-4">
+          <SheetContent presentation="card">
+            <SheetIntro
+              icon={RefreshCw}
+              tintClass="bg-ios-green/14 text-ios-green"
+              title="Renovar membresía"
+              description={renewalClient ? fullName(renewalClient) : undefined}
+            />
+            <form onSubmit={handleRenewalSubmit} className="grid gap-5 px-4 pb-6">
               {renewalClient && (
-                <div className="grid gap-3 rounded-2xl bg-muted/60 p-3">
-                  <div>
-                    <p className="font-semibold leading-snug">{fullName(renewalClient)}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {renewalClient.phone || "Sin teléfono"}
-                    </p>
-                  </div>
-                  <div className="rounded-md bg-muted/40 px-3 py-2">
-                    <p className="text-sm font-medium">
+                <FormSection title="Membresía actual">
+                  <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                    <span className="text-base">Plan</span>
+                    <span className="truncate text-base text-muted-foreground">
                       {renewalClient.activeMembership?.planName ?? "Sin membresía activa"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Vence {formatDate(renewalClient.activeMembership?.endDate)}
-                    </p>
+                    </span>
                   </div>
-                </div>
+                  <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                    <span className="text-base">Vence</span>
+                    <span className="text-base text-muted-foreground tabular-nums">
+                      {formatDate(renewalClient.activeMembership?.endDate)}
+                    </span>
+                  </div>
+                </FormSection>
               )}
 
-              <div className="space-y-2">
-                <Label htmlFor="renewalPlan">Plan</Label>
-                <select
-                  id="renewalPlan"
-                  className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
-                  value={renewalForm.planId}
-                  onChange={(event) => handleRenewalPlanChange(event.target.value)}
-                  required
-                >
-                  <option value="">Seleccionar plan</option>
-                  {plans.map((plan) => (
-                    <option key={plan.id} value={plan.id}>
-                      {plan.name}
-                      {plan.id === renewalClient?.activeMembership?.planId ? " (actual)" : ""} ·{" "}
-                      {plan.durationDays} días · {formatCurrency(plan.price)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="renewalStartDate">Inicio</Label>
-                  <Input
+              <FormSection title="Nueva membresía">
+                <FormRow label="Plan" htmlFor="renewalPlan">
+                  <FormSelect
+                    id="renewalPlan"
+                    value={renewalForm.planId}
+                    onChange={(event) => handleRenewalPlanChange(event.target.value)}
+                    required
+                  >
+                    <option value="">Seleccionar</option>
+                    {plans.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.name}
+                        {plan.id === renewalClient?.activeMembership?.planId ? " (actual)" : ""} ·{" "}
+                        {plan.durationDays} días · {formatCurrency(plan.price)}
+                      </option>
+                    ))}
+                  </FormSelect>
+                </FormRow>
+                <FormRow label="Inicio" htmlFor="renewalStartDate">
+                  <FormDate
                     id="renewalStartDate"
-                    type="date"
                     value={renewalForm.startDate}
                     onChange={(event) => handleRenewalStartDateChange(event.target.value)}
                     required
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="renewalEndDate">Fin</Label>
-                  <Input
+                </FormRow>
+                <FormRow label="Fin" htmlFor="renewalEndDate">
+                  <FormDate
                     id="renewalEndDate"
-                    type="date"
                     value={renewalForm.endDate}
                     onChange={(event) =>
-                      setRenewalForm({
-                        ...renewalForm,
-                        endDate: event.target.value,
-                        datesEdited: true,
-                      })
+                      setRenewalForm({ ...renewalForm, endDate: event.target.value, datesEdited: true })
                     }
                     required
                   />
+                </FormRow>
+              </FormSection>
+
+              <FormSection title="Pago">
+                <FormRow label="Método" htmlFor="renewalPaymentMethod">
+                  <FormSelect
+                    id="renewalPaymentMethod"
+                    value={renewalForm.paymentMethod}
+                    onChange={(event) =>
+                      setRenewalForm({
+                        ...renewalForm,
+                        paymentMethod: event.target.value,
+                        yapeAmount: event.target.value === "MIXTO" ? renewalForm.yapeAmount : "",
+                        cashAmount: event.target.value === "MIXTO" ? renewalForm.cashAmount : "",
+                      })
+                    }
+                    required
+                  >
+                    {paymentMethodOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </FormSelect>
+                </FormRow>
+                {renewalForm.paymentMethod === "MIXTO" && (
+                  <>
+                    <FormRow label="Yape" htmlFor="renewalYapeAmount">
+                      <span className="text-base text-muted-foreground">S/</span>
+                      <input
+                        id="renewalYapeAmount"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        className={cn(fieldInputClass, "tabular-nums")}
+                        value={renewalForm.yapeAmount}
+                        onChange={(event) => setRenewalForm({ ...renewalForm, yapeAmount: event.target.value })}
+                        required
+                      />
+                    </FormRow>
+                    <FormRow label="Efectivo" htmlFor="renewalCashAmount">
+                      <span className="text-base text-muted-foreground">S/</span>
+                      <input
+                        id="renewalCashAmount"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        className={cn(fieldInputClass, "tabular-nums")}
+                        value={renewalForm.cashAmount}
+                        onChange={(event) => setRenewalForm({ ...renewalForm, cashAmount: event.target.value })}
+                        required
+                      />
+                    </FormRow>
+                  </>
+                )}
+                <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                  <span className="text-base font-semibold">Total</span>
+                  <strong className="text-lg tabular-nums">{formatCurrency(renewalAmount)}</strong>
                 </div>
-              </div>
+              </FormSection>
 
-              <label className="flex items-start gap-3 rounded-2xl bg-muted/60 px-3 py-3 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-4 accent-primary"
-                  checked={renewalForm.confirmed}
-                  onChange={(event) =>
-                    setRenewalForm({ ...renewalForm, confirmed: event.target.checked })
-                  }
-                />
-                <span>Cliente confirmó la renovación</span>
-              </label>
-
-              <div className="space-y-2">
-                <Label htmlFor="renewalPaymentMethod">Método de pago</Label>
-                <select
-                  id="renewalPaymentMethod"
-                  className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
-                  value={renewalForm.paymentMethod}
-                  onChange={(event) =>
-                    setRenewalForm({
-                      ...renewalForm,
-                      paymentMethod: event.target.value,
-                      yapeAmount: event.target.value === "MIXTO" ? renewalForm.yapeAmount : "",
-                      cashAmount: event.target.value === "MIXTO" ? renewalForm.cashAmount : "",
-                    })
-                  }
-                  required
-                >
-                  {paymentMethodOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {renewalForm.paymentMethod === "MIXTO" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="renewalYapeAmount">Monto en Yape</Label>
-                    <Input
-                      id="renewalYapeAmount"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={renewalForm.yapeAmount}
-                      onChange={(event) =>
-                        setRenewalForm({ ...renewalForm, yapeAmount: event.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="renewalCashAmount">Monto en efectivo</Label>
-                    <Input
-                      id="renewalCashAmount"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={renewalForm.cashAmount}
-                      onChange={(event) =>
-                        setRenewalForm({ ...renewalForm, cashAmount: event.target.value })
-                      }
-                      required
-                    />
-                  </div>
+              <FormSection footer="Regístrala solo cuando el cliente ya confirmó que continúa.">
+                <div className="flex min-h-12 items-center gap-3 px-4">
+                  <span className="flex-1 text-base">Cliente confirmó la renovación</span>
+                  <IosSwitch
+                    label="Cliente confirmó la renovación"
+                    checked={renewalForm.confirmed}
+                    onChange={(checked) => setRenewalForm({ ...renewalForm, confirmed: checked })}
+                  />
                 </div>
-              )}
+              </FormSection>
 
-              <div className="flex items-center justify-between rounded-2xl bg-muted/60 px-3 py-2">
-                <span className="text-sm text-muted-foreground">Total</span>
-                <strong>{formatCurrency(renewalAmount)}</strong>
-              </div>
-
-              {renewalError && (
-                <p className="text-sm text-destructive" role="alert">
-                  {renewalError}
-                </p>
-              )}
-
-              <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <Button type="button" variant="outline" onClick={resetRenewalForm}>
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isRenewing || !renewalForm.confirmed || !selectedRenewalPlan}
-                >
-                  {isRenewing ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="size-4" />
-                  )}
-                  {isRenewing ? "Renovando..." : "Renovar membresía"}
-                </Button>
-              </div>
+              <SheetSubmit
+                error={renewalError}
+                disabled={isRenewing || !renewalForm.confirmed || !selectedRenewalPlan}
+              >
+                {isRenewing ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />}
+                {isRenewing ? "Renovando..." : "Renovar membresía"}
+              </SheetSubmit>
             </form>
           </SheetContent>
         </Sheet>
 
         {isClientsModule && (
-          <div className="space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="w-full sm:w-64">
-                <Segmented
-                  ariaLabel="Vista de clientes"
-                  value={clientView}
-                  onChange={setClientView}
-                  options={[
-                    { value: "list", label: "Lista", icon: List },
-                    { value: "grid", label: "Cuadrícula", icon: LayoutGrid },
-                  ]}
-                />
+          <section aria-label="Clientes" className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
+              <FilterTabs
+                ariaLabel="Filtrar clientes"
+                options={CLIENT_FILTERS}
+                value={clientFilter}
+                onChange={setClientFilter}
+              />
+              <div className="flex items-center gap-3">
+                {!isLoading && (
+                  <span className="text-sm text-muted-foreground tabular-nums">
+                    {filteredClients.length} {filteredClients.length === 1 ? "cliente" : "clientes"}
+                  </span>
+                )}
+                {canManageClients && (
+                  <Button
+                    className="hidden h-9 rounded-full px-4 lg:inline-flex"
+                    onClick={() => {
+                      resetClientForm();
+                      setShowClientForm(true);
+                    }}
+                  >
+                    <UserPlus />
+                    Nuevo cliente
+                  </Button>
+                )}
               </div>
-              <Button
-                className="hidden rounded-full px-4 sm:inline-flex"
-                onClick={() => {
-                  resetClientForm();
-                  setShowClientForm(true);
-                }}
-              >
-                <UserPlus />
-                Nuevo cliente
-              </Button>
             </div>
 
             <Sheet
@@ -1435,619 +1496,461 @@ function Clients({ module = "clients", searchQuery = "" }) {
                 }
               }}
             >
-              <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-                <SheetHeader className="border-b pr-12">
-                  <SheetTitle>
-                    {editingClient ? "Editar cliente" : "Nuevo cliente"}
-                  </SheetTitle>
-                  <SheetDescription>
-                    {editingClient
-                      ? "Actualiza los datos y el estado del cliente."
-                      : "Registra un cliente nuevo en el gimnasio."}
-                  </SheetDescription>
-                </SheetHeader>
-              <form
-                onSubmit={handleClientSubmit}
-                className="grid gap-4 px-4 pb-4"
-              >
-                <div className="grid gap-4 rounded-2xl bg-muted/60 p-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="firstName">Nombres</Label>
-                    <Input
-                      id="firstName"
-                      value={clientForm.firstName}
-                      onChange={(e) =>
-                        setClientForm({
-                          ...clientForm,
-                          firstName: sanitizeTextInput(e.target.value),
-                        })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="lastName">Apellidos</Label>
-                    <Input
-                      id="lastName"
-                      value={clientForm.lastName}
-                      onChange={(e) =>
-                        setClientForm({
-                          ...clientForm,
-                          lastName: sanitizeTextInput(e.target.value),
-                        })
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Teléfono</Label>
-                  <Input
-                    id="phone"
-                    inputMode="numeric"
-                    maxLength={9}
-                    pattern="[0-9]{9}"
-                    title="Ingresa exactamente 9 dígitos"
-                    value={clientForm.phone}
-                    onChange={(e) =>
-                      setClientForm({
-                        ...clientForm,
-                        phone: sanitizePhoneInput(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-4 rounded-2xl bg-muted/60 px-3 py-2">
-                  <div className="min-w-0">
-                    <Label htmlFor="clientActive">Estado</Label>
-                    <p className="text-sm text-muted-foreground">
-                      {clientForm.active !== false ? "Activo" : "Inactivo"}
-                    </p>
-                  </div>
-                  <button
-                    id="clientActive"
-                    type="button"
-                    role="switch"
-                    aria-checked={clientForm.active !== false}
-                    className={cn(
-                      "inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors",
-                      clientForm.active !== false
-                        ? "border-emerald-500 bg-emerald-500"
-                        : "border-border bg-muted"
-                    )}
-                    onClick={() =>
-                      setClientForm({
-                        ...clientForm,
-                        active: !(clientForm.active !== false),
-                      })
-                    }
-                  >
-                    <span
-                      className={cn(
-                        "size-5 rounded-full bg-white shadow-sm transition-transform",
-                        clientForm.active !== false ? "translate-x-5" : "translate-x-0"
-                      )}
-                    />
-                  </button>
-                </div>
-                {editingClient && hasEditableMembership && (
-                  <div className="grid gap-4 rounded-2xl bg-muted/60 p-3">
-                    <div>
-                      <h3 className="font-semibold leading-snug">Membresía</h3>
-                      <p className="text-sm text-muted-foreground">
-                        Corrige el plan y las fechas guardadas para este cliente.
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="clientMembershipPlan">Plan</Label>
-                      <select
-                        id="clientMembershipPlan"
-                        className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
-                        value={membershipEditForm.planId}
-                        onChange={(event) =>
-                          setMembershipEditForm({
-                            ...membershipEditForm,
-                            planId: event.target.value,
-                          })
-                        }
+              <SheetContent presentation="card">
+                <SheetIntro
+                  icon={editingClient ? undefined : UserPlus}
+                  initials={editingClient ? getInitials(fullName(editingClient)) : undefined}
+                  tintClass="bg-ios-blue/12 text-ios-blue"
+                  title={editingClient ? fullName(editingClient) : "Nuevo cliente"}
+                  description={
+                    editingClient ? "Actualiza sus datos y su membresía." : "Regístralo para venderle una membresía."
+                  }
+                />
+                <form onSubmit={handleClientSubmit} className="grid gap-5 px-4 pb-6">
+                  <FormSection title="Datos">
+                    <FormRow label="Nombres" htmlFor="firstName">
+                      <input
+                        id="firstName"
+                        className={fieldInputClass}
+                        placeholder="Obligatorio"
+                        autoComplete="off"
+                        value={clientForm.firstName}
+                        onChange={(e) => setClientForm({ ...clientForm, firstName: sanitizeTextInput(e.target.value) })}
                         required
-                      >
-                        <option value="">Seleccionar plan</option>
-                        {plans.map((plan) => (
-                          <option key={plan.id} value={plan.id}>
-                            {plan.name}
-                            {plan.id === editingClient.activeMembership?.planId ? " (actual)" : ""}
-                          </option>
-                        ))}
-                      </select>
+                      />
+                    </FormRow>
+                    <FormRow label="Apellidos" htmlFor="lastName">
+                      <input
+                        id="lastName"
+                        className={fieldInputClass}
+                        placeholder="Obligatorio"
+                        autoComplete="off"
+                        value={clientForm.lastName}
+                        onChange={(e) => setClientForm({ ...clientForm, lastName: sanitizeTextInput(e.target.value) })}
+                        required
+                      />
+                    </FormRow>
+                    <FormRow label="Teléfono" htmlFor="phone">
+                      <input
+                        id="phone"
+                        inputMode="numeric"
+                        maxLength={9}
+                        pattern="[0-9]{9}"
+                        title="Ingresa exactamente 9 dígitos"
+                        className={cn(fieldInputClass, "tabular-nums")}
+                        placeholder="9 dígitos"
+                        value={clientForm.phone}
+                        onChange={(e) => setClientForm({ ...clientForm, phone: sanitizePhoneInput(e.target.value) })}
+                      />
+                    </FormRow>
+                    <div className="flex min-h-12 items-center gap-3 px-4">
+                      <span className="flex-1 text-base">Cliente activo</span>
+                      <IosSwitch
+                        id="clientActive"
+                        label="Cliente activo"
+                        checked={clientForm.active !== false}
+                        onChange={(checked) => setClientForm({ ...clientForm, active: checked })}
+                      />
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="clientMembershipStartDate">Inicio</Label>
-                        <Input
+                  </FormSection>
+
+                  {editingClient && hasEditableMembership && (
+                    <FormSection title="Membresía" footer="Corrige el plan y las fechas guardadas para este cliente.">
+                      <FormRow label="Plan" htmlFor="clientMembershipPlan">
+                        <FormSelect
+                          id="clientMembershipPlan"
+                          value={membershipEditForm.planId}
+                          onChange={(event) =>
+                            setMembershipEditForm({ ...membershipEditForm, planId: event.target.value })
+                          }
+                          required
+                        >
+                          <option value="">Seleccionar</option>
+                          {plans.map((plan) => (
+                            <option key={plan.id} value={plan.id}>
+                              {plan.name}
+                              {plan.id === editingClient.activeMembership?.planId ? " (actual)" : ""}
+                            </option>
+                          ))}
+                        </FormSelect>
+                      </FormRow>
+                      <FormRow label="Inicio" htmlFor="clientMembershipStartDate">
+                        <FormDate
                           id="clientMembershipStartDate"
-                          type="date"
                           value={membershipEditForm.startDate}
                           onChange={(event) =>
-                            setMembershipEditForm({
-                              ...membershipEditForm,
-                              startDate: event.target.value,
-                            })
+                            setMembershipEditForm({ ...membershipEditForm, startDate: event.target.value })
                           }
                           required
                         />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="clientMembershipEndDate">Fin</Label>
-                        <Input
+                      </FormRow>
+                      <FormRow label="Fin" htmlFor="clientMembershipEndDate">
+                        <FormDate
                           id="clientMembershipEndDate"
-                          type="date"
                           value={membershipEditForm.endDate}
                           onChange={(event) =>
-                            setMembershipEditForm({
-                              ...membershipEditForm,
-                              endDate: event.target.value,
-                            })
+                            setMembershipEditForm({ ...membershipEditForm, endDate: event.target.value })
                           }
                           required
                         />
-                      </div>
-                    </div>
-                    {canViewMembershipTokens && (
-                      <div className="space-y-2">
-                        <Label htmlFor="clientMembershipToken">Token de acceso</Label>
-                        <div className="flex gap-2">
-                          <Input
-                            id="clientMembershipToken"
-                            value={
-                              editingClient.activeMembership?.accessToken ||
-                              "Token no disponible"
-                            }
-                            readOnly
-                            className="font-mono text-xs"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={() => copyMembershipToken(editingClient)}
-                            disabled={!editingClient.activeMembership?.accessToken}
-                            aria-label="Copiar token de membresía"
-                            title="Copiar token de membresía"
-                          >
-                            <Copy className="size-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {formError && <p className="text-sm text-destructive">{formError}</p>}
-                <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    onClick={resetClientForm}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button type="submit" className="w-full sm:w-auto" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando..." : "Guardar"}
-                  </Button>
-                </div>
-              </form>
+                      </FormRow>
+                      {canViewMembershipTokens && (
+                        <button
+                          type="button"
+                          className={groupRowClass}
+                          onClick={() => copyMembershipToken(editingClient)}
+                          disabled={!editingClient.activeMembership?.accessToken}
+                        >
+                          <span className="shrink-0">Token</span>
+                          <span className="min-w-0 flex-1 truncate text-right font-mono text-sm text-muted-foreground">
+                            {editingClient.activeMembership?.accessToken || "No disponible"}
+                          </span>
+                          <Copy className="size-4 shrink-0 text-primary" />
+                        </button>
+                      )}
+                    </FormSection>
+                  )}
+
+                  <SheetSubmit error={formError} disabled={isSubmitting}>
+                    {isSubmitting ? "Guardando..." : editingClient ? "Guardar cambios" : "Crear cliente"}
+                  </SheetSubmit>
+                </form>
               </SheetContent>
             </Sheet>
 
-            {isLoading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 3 }).map((_, index) => (
-                  <Skeleton key={index} className="h-24 w-full rounded-3xl" />
-                ))}
-              </div>
-            ) : sortedClients.length && clientView === "grid" ? (
-              <>
-                <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-                  {paginatedClients.map((client) => (
-                    <div key={client.id} className="flex flex-col gap-4 rounded-3xl border border-border/70 bg-card p-5 shadow-soft">
-                      <div className="flex items-start gap-3">
-                        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-tone-2 text-sm font-semibold text-tone-2-foreground">
-                          {getInitials(fullName(client))}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="truncate font-semibold tracking-tight">{fullName(client)}</h3>
-                          <p className="text-sm text-muted-foreground break-words">
-                            {client.phone || "Sin teléfono"}
-                          </p>
-                          {canViewAudit && (
-                            <p className="text-xs text-muted-foreground">
-                              Agregado por {client.createdByName ?? "Sin responsable"}
-                            </p>
-                          )}
-                        </div>
-                        {renderClientStatusBadge(client)}
-                      </div>
-                      {renderClientMembershipSummary(client)}
-                      <div className="flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {renderAttendanceButtons(client)}
-                          {renderWhatsappReminderButton(client)}
-                          {canViewMembershipTokens && renderMembershipTokenButton(client)}
-                          {canRenewMemberships && renderRenewalButton(client)}
-                          {canManageClients && (
-                            <div className="flex basis-full items-center gap-2 border-t border-border/70 pt-3">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="rounded-full"
-                                onClick={() => openEditClient(client)}
-                              >
-                                <Pencil className="size-3.5" />
-                                Editar
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="ml-auto w-8 rounded-full border-destructive/30 px-0 text-destructive hover:bg-destructive/10"
-                                aria-label={`Eliminar a ${fullName(client)}`}
-                                title="Eliminar cliente"
-                                onClick={() => setDeleteTarget({ type: "client", item: client })}
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+            <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+              {isLoading ? (
+                <div className="space-y-3 py-2">
+                  {Array.from({ length: 6 }).map((_, index) => (
+                    <Skeleton key={index} className="h-12 w-full rounded-xl" />
                   ))}
                 </div>
-                {totalClientPages > 1 && (
-                  <div className="flex flex-col items-start gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-start sm:gap-3">
-                    <Pagination className="mx-0 w-auto">
-                      <PaginationContent>
-                        <PaginationItem>
-                          <PaginationPrevious
-                            disabled={clientPage === 1}
-                            onClick={() => setClientPage((page) => Math.max(1, page - 1))}
-                          />
-                        </PaginationItem>
-                        {clientPageNumbers.map((page) => (
-                          <PaginationItem key={page}>
-                            <PaginationButton
-                              isActive={clientPage === page}
-                              aria-label={`Ir a pagina ${page}`}
-                              onClick={() => setClientPage(page)}
-                            >
-                              {page}
-                            </PaginationButton>
-                          </PaginationItem>
-                        ))}
-                        <PaginationItem>
-                          <PaginationNext
-                            disabled={clientPage === totalClientPages}
-                            onClick={() =>
-                              setClientPage((page) => Math.min(totalClientPages, page + 1))
-                            }
-                          />
-                        </PaginationItem>
-                      </PaginationContent>
-                    </Pagination>
-                    <p className="text-sm text-muted-foreground">
-                      Mostrando {visibleClientStart}-{visibleClientEnd} de {sortedClients.length}
-                    </p>
-                  </div>
-                )}
-              </>
-            ) : sortedClients.length ? (
-              <>
-                <div className="-mt-1">
-                  {paginatedClients.map((client) => (
-                    <div
-                      key={client.id}
-                      className="grid gap-3 border-b border-border/70 py-4 last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4 md:py-3.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-tone-2 text-xs font-semibold text-tone-2-foreground">
+              ) : visibleClients.length ? (
+                <ul>
+                  {visibleClients.map((client) => {
+                    const isInactive = client.active === false;
+                    const isRecording = recordingAttendanceId === client.id;
+                    const renewalReason = renewalDisabledReason(client);
+
+                    return (
+                      <li key={client.id} className="group/row flex items-center gap-3 sm:gap-4">
+                        <span
+                          className={cn(
+                            "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+                            isInactive ? "bg-foreground/6 text-muted-foreground" : "bg-ios-blue/12 text-ios-blue"
+                          )}
+                          aria-hidden="true"
+                        >
                           {getInitials(fullName(client))}
                         </span>
-                        <div className="min-w-0">
-                          <h3 className="truncate font-medium">{fullName(client)}</h3>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                            {renderClientMembershipInline(client)}
-                            {canViewAudit && (
-                              <span className="text-xs text-muted-foreground">
-                                Agregado por {client.createdByName ?? "Sin responsable"}
-                              </span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2 border-b border-border/70 py-3 group-last/row:border-0">
+                          <button
+                            type="button"
+                            onClick={() => setDetailClientId(client.id)}
+                            className="min-w-0 flex-1 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={`Ver ficha de ${fullName(client)}`}
+                          >
+                            <p className={cn("truncate font-medium", isInactive && "text-muted-foreground")}>
+                              {fullName(client)}
+                              {isInactive && <span className="ml-2 text-xs font-normal">· Inactivo</span>}
+                            </p>
+                            <div className="mt-0.5 flex min-w-0 items-center gap-2">
+                              <MembershipStatePill client={client} className="min-w-0" />
+                              {canViewAudit && (
+                                <span className="hidden truncate text-xs text-muted-foreground md:inline">
+                                  por {client.createdByName ?? "—"}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {canRenewMemberships && (
+                              <button
+                                type="button"
+                                className={rowActionClass + " hidden sm:inline-flex"}
+                                aria-label={`Renovar membresía de ${fullName(client)}`}
+                                title={renewalReason ?? "Renovar membresía"}
+                                disabled={Boolean(renewalReason)}
+                                onClick={() => openRenewalSheet(client)}
+                              >
+                                <RefreshCw className="size-4.5" />
+                              </button>
                             )}
+                            <button
+                              type="button"
+                              className={rowActionClass}
+                              aria-label={`Registrar asistencia de ${fullName(client)}`}
+                              title="Registrar asistencia"
+                              disabled={isRecording}
+                              onClick={() => handleRegisterAttendance(client)}
+                            >
+                              {isRecording ? (
+                                <Loader2 className="size-4.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="size-4.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDetailClientId(client.id)}
+                              className="flex size-8 items-center justify-center rounded-full text-muted-foreground/70 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label={`Más opciones de ${fullName(client)}`}
+                            >
+                              <ChevronRight className="size-4.5" weight="bold" />
+                            </button>
                           </div>
                         </div>
-                        {canManageClients && (
-                          <div className="ml-auto self-start md:hidden">{renderClientStatusSwitch(client)}</div>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                        {renderAttendanceButtons(client)}
-                        {renderWhatsappReminderButton(client)}
-                        {canViewMembershipTokens && renderMembershipTokenButton(client)}
-                        {canRenewMemberships && renderRenewalButton(client)}
-                        {canManageClients && (
-                          <>
-                            <div className="hidden md:block">{renderClientStatusSwitch(client)}</div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="rounded-full"
-                              onClick={() => openEditClient(client)}
-                            >
-                              <Pencil className="size-3.5" />
-                              Editar
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="rounded-full border-destructive/30 text-destructive hover:bg-destructive/10 max-md:ml-auto max-md:w-8 max-md:px-0"
-                              aria-label={`Eliminar a ${fullName(client)}`}
-                              title="Eliminar cliente"
-                              onClick={() => setDeleteTarget({ type: "client", item: client })}
-                            >
-                              <Trash2 className="size-4" />
-                              <span className="hidden md:inline">Eliminar</span>
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {totalClientPages > 1 && (
-                  <div className="flex flex-col items-start gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-start sm:gap-3">
-                    <Pagination className="mx-0 w-auto">
-                      <PaginationContent>
-                        <PaginationItem>
-                          <PaginationPrevious
-                            disabled={clientPage === 1}
-                            onClick={() => setClientPage((page) => Math.max(1, page - 1))}
-                          />
-                        </PaginationItem>
-                        {clientPageNumbers.map((page) => (
-                          <PaginationItem key={page}>
-                            <PaginationButton
-                              isActive={clientPage === page}
-                              aria-label={`Ir a pagina ${page}`}
-                              onClick={() => setClientPage(page)}
-                            >
-                              {page}
-                            </PaginationButton>
-                          </PaginationItem>
-                        ))}
-                        <PaginationItem>
-                          <PaginationNext
-                            disabled={clientPage === totalClientPages}
-                            onClick={() =>
-                              setClientPage((page) => Math.min(totalClientPages, page + 1))
-                            }
-                          />
-                        </PaginationItem>
-                      </PaginationContent>
-                    </Pagination>
-                    <p className="text-sm text-muted-foreground">
-                      Mostrando {visibleClientStart}-{visibleClientEnd} de {sortedClients.length}
-                    </p>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {searchQuery.trim()
-                  ? "No hay clientes que coincidan con la búsqueda."
-                  : "No hay clientes registrados."}
-              </p>
-            )}
-          </div>
-        )}
-
-        {isMembershipsModule && (
-          <div className="space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="w-full sm:w-64">
-                <Segmented
-                  ariaLabel="Vista de planes"
-                  value={planView}
-                  onChange={setPlanView}
-                  options={[
-                    { value: "list", label: "Lista", icon: List },
-                    { value: "grid", label: "Cuadrícula", icon: LayoutGrid },
-                  ]}
-                />
-              </div>
-              {canManageCatalog && (
-              <Button
-                className="hidden rounded-full px-4 sm:inline-flex"
-                onClick={() => {
-                  resetPlanForm();
-                  setShowPlanForm(true);
-                }}
-              >
-                <Plus />
-                Nuevo plan
-              </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="py-4 text-sm text-muted-foreground">
+                  {searchQuery.trim()
+                    ? "No hay clientes que coincidan con la búsqueda."
+                    : clientFilter !== "all"
+                      ? "No hay clientes en este filtro."
+                      : "No hay clientes registrados."}
+                </p>
               )}
             </div>
 
-            {canManageCatalog && (
-            <Sheet
-              open={showPlanForm}
-              onOpenChange={(open) => {
-                if (!open) {
-                  resetPlanForm();
-                } else {
-                  setShowPlanForm(true);
-                }
-              }}
-            >
-              <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-                <SheetHeader className="border-b pr-12">
-                  <SheetTitle>
-                    {editingPlan ? "Editar plan" : "Nuevo plan"}
-                  </SheetTitle>
-                  <SheetDescription>
-                    {editingPlan
-                      ? "Actualiza el precio, duración y descripción del plan."
-                      : "Crea un plan para venderlo desde el dashboard."}
-                  </SheetDescription>
-                </SheetHeader>
-              <form
-                onSubmit={handlePlanSubmit}
-                className="grid gap-4 px-4 pb-4"
+            {hiddenClientCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setVisibleClientCount((count) => count + CLIENTS_PAGE_SIZE)}
+                className="h-12 w-full rounded-2xl bg-card text-base font-medium text-primary shadow-soft transition-transform outline-none active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="space-y-2">
-                  <Label htmlFor="planName">Nombre</Label>
-                  <Input
-                    id="planName"
-                    value={planForm.name}
-                    onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="planPrice">Precio (S/)</Label>
-                  <Input
-                    id="planPrice"
-                    type="text"
-                    inputMode="decimal"
-                    pattern="[0-9]+(\\.[0-9]{1,2})?"
-                    title="Ingresa un precio positivo, por ejemplo 11.99"
-                    value={planForm.price}
-                    onBeforeInput={preventInvalidDecimalBeforeInput}
-                    onKeyDown={preventInvalidDecimalKey}
-                    onPaste={preventInvalidDecimalPaste}
-                    onChange={(e) =>
-                      setPlanForm({
-                        ...planForm,
-                        price: sanitizePositiveDecimalInput(e.target.value),
-                      })
-                    }
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="planDuration">Duración (días)</Label>
-                  <Input
-                    id="planDuration"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={planForm.durationDays}
-                    onBeforeInput={preventInvalidIntegerBeforeInput}
-                    onKeyDown={preventInvalidIntegerKey}
-                    onPaste={preventInvalidIntegerPaste}
-                    onChange={(e) =>
-                      setPlanForm({
-                        ...planForm,
-                        durationDays: sanitizePositiveIntegerInput(e.target.value),
-                      })
-                    }
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="planDescription">Descripción</Label>
-                  <Input
-                    id="planDescription"
-                    value={planForm.description}
-                    onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
-                  />
-                </div>
-                {formError && <p className="text-sm text-destructive">{formError}</p>}
-                <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                Ver más ({hiddenClientCount})
+              </button>
+            )}
+          </section>
+        )}
+
+        {isMembershipsModule && (
+          <section aria-label="Planes de membresía" className="space-y-2">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <h2 className="text-lg font-semibold tracking-tight">Planes</h2>
+              <div className="flex items-center gap-3">
+                {!isLoading && (
+                  <span className="text-sm text-muted-foreground tabular-nums">
+                    {plans.length} {plans.length === 1 ? "plan" : "planes"}
+                  </span>
+                )}
+                {canManageCatalog && (
                   <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    onClick={resetPlanForm}
+                    className="h-9 rounded-full px-4"
+                    onClick={() => {
+                      resetPlanForm();
+                      setShowPlanForm(true);
+                    }}
                   >
-                    Cancelar
+                    <Plus />
+                    Nuevo plan
                   </Button>
-                  <Button type="submit" className="w-full sm:w-auto" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando..." : "Guardar"}
-                  </Button>
-                </div>
-              </form>
-              </SheetContent>
-            </Sheet>
+                )}
+              </div>
+            </div>
+
+            {canManageCatalog && (
+              <Sheet
+                open={showPlanForm}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    resetPlanForm();
+                  } else {
+                    setShowPlanForm(true);
+                  }
+                }}
+              >
+                <SheetContent presentation="card">
+                  <SheetIntro
+                    icon={CreditCard}
+                    tintClass="bg-ios-orange/14 text-ios-orange"
+                    title={editingPlan ? editingPlan.name : "Nuevo plan"}
+                    description={
+                      editingPlan
+                        ? `${formatCurrency(editingPlan.price)} · ${editingPlan.durationDays} días`
+                        : "Créalo para venderlo desde Nueva venta."
+                    }
+                  />
+                  <form onSubmit={handlePlanSubmit} className="grid gap-5 px-4 pb-6">
+                    <FormSection title="Plan" footer="La duración define la fecha de fin al vender o renovar.">
+                      <FormRow label="Nombre" htmlFor="planName">
+                        <input
+                          id="planName"
+                          className={fieldInputClass}
+                          placeholder="Ej. Mensual"
+                          value={planForm.name}
+                          onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                          required
+                        />
+                      </FormRow>
+                      <FormRow label="Precio" htmlFor="planPrice">
+                        <span className="text-base text-muted-foreground">S/</span>
+                        <input
+                          id="planPrice"
+                          type="text"
+                          inputMode="decimal"
+                          pattern="[0-9]+(\\.[0-9]{1,2})?"
+                          title="Ingresa un precio positivo, por ejemplo 11.99"
+                          className={cn(fieldInputClass, "tabular-nums")}
+                          placeholder="0.00"
+                          value={planForm.price}
+                          onBeforeInput={preventInvalidDecimalBeforeInput}
+                          onKeyDown={preventInvalidDecimalKey}
+                          onPaste={preventInvalidDecimalPaste}
+                          onChange={(e) =>
+                            setPlanForm({ ...planForm, price: sanitizePositiveDecimalInput(e.target.value) })
+                          }
+                          required
+                        />
+                      </FormRow>
+                      <FormRow label="Duración" htmlFor="planDuration">
+                        <input
+                          id="planDuration"
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          step="1"
+                          className={cn(fieldInputClass, "tabular-nums")}
+                          placeholder="30"
+                          value={planForm.durationDays}
+                          onBeforeInput={preventInvalidIntegerBeforeInput}
+                          onKeyDown={preventInvalidIntegerKey}
+                          onPaste={preventInvalidIntegerPaste}
+                          onChange={(e) =>
+                            setPlanForm({ ...planForm, durationDays: sanitizePositiveIntegerInput(e.target.value) })
+                          }
+                          required
+                        />
+                        <span className="text-base text-muted-foreground">días</span>
+                      </FormRow>
+                      <div className="flex flex-wrap gap-2 px-4 py-2.5">
+                        {[
+                          ["Mes", 30],
+                          ["3 meses", 90],
+                          ["6 meses", 180],
+                          ["Año", 365],
+                        ].map(([label, days]) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setPlanForm({ ...planForm, durationDays: String(days) })}
+                            className={cn(
+                              "h-8 rounded-full px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              planForm.durationDays === String(days)
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-foreground/6 text-foreground"
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <FormRow label="Descripción" htmlFor="planDescription">
+                        <input
+                          id="planDescription"
+                          className={fieldInputClass}
+                          placeholder="Opcional"
+                          value={planForm.description}
+                          onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
+                        />
+                      </FormRow>
+                    </FormSection>
+
+                    <SheetSubmit error={formError} disabled={isSubmitting}>
+                      {isSubmitting ? "Guardando..." : editingPlan ? "Guardar cambios" : "Crear plan"}
+                    </SheetSubmit>
+
+                    {editingPlan && (
+                      <FormSection>
+                        <button
+                          type="button"
+                          className={cn(groupRowClass, "justify-center text-ios-red")}
+                          onClick={() => {
+                            const plan = editingPlan;
+                            resetPlanForm();
+                            setDeleteTarget({ type: "plan", item: plan });
+                          }}
+                        >
+                          <Trash2 className="size-5" />
+                          Eliminar plan
+                        </button>
+                      </FormSection>
+                    )}
+                  </form>
+                </SheetContent>
+              </Sheet>
             )}
 
             {isLoading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 3 }).map((_, index) => (
-                  <Skeleton key={index} className="h-20 w-full rounded-xl" />
-                ))}
-              </div>
-            ) : plans.length && planView === "grid" ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
-                {plans.map((plan, index) => (
-                  <PlanToneCard
-                    key={plan.id}
-                    plan={plan}
-                    tone={toneForIndex(index)}
-                    canManage={canManageCatalog}
-                    onEdit={openEditPlan}
-                    onDelete={(item) => setDeleteTarget({ type: "plan", item })}
-                  />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-40 rounded-3xl" />
                 ))}
               </div>
             ) : plans.length ? (
-              <ul className="-mt-1">
-                {plans.map((plan) => (
-                  <PlanRow
-                    key={plan.id}
-                    plan={plan}
-                    canManage={canManageCatalog}
-                    onEdit={openEditPlan}
-                    onDelete={(item) => setDeleteTarget({ type: "plan", item })}
-                  />
-                ))}
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+                {plans.map((plan) => {
+                  const activeCount = activeClientsByPlan.get(plan.id) ?? 0;
+                  const content = (
+                    <>
+                      <span
+                        className="flex size-11 items-center justify-center rounded-full bg-ios-orange/14 text-ios-orange"
+                        aria-hidden="true"
+                      >
+                        <CreditCard className="size-6" weight="fill" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 font-medium leading-snug">{plan.name}</span>
+                        <span className="mt-0.5 block text-sm text-muted-foreground">
+                          {plan.durationDays} {plan.durationDays === 1 ? "día" : "días"}
+                        </span>
+                      </span>
+                      <span className="block">
+                        <span className="block text-xl font-bold tracking-tight tabular-nums">
+                          {formatCurrency(plan.price)}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                          <Users className="size-3.5" />
+                          {activeCount} {activeCount === 1 ? "cliente activo" : "clientes activos"}
+                        </span>
+                      </span>
+                    </>
+                  );
+                  const tileClass =
+                    "flex h-full w-full flex-col gap-3 rounded-3xl bg-card p-4 text-left shadow-soft sm:p-5";
+                  return (
+                    <li key={plan.id}>
+                      {canManageCatalog ? (
+                        <button
+                          type="button"
+                          onClick={() => openEditPlan(plan)}
+                          aria-label={`Editar plan ${plan.name}`}
+                          className={cn(
+                            tileClass,
+                            "transition-transform outline-none active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring"
+                          )}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <div className={tileClass}>{content}</div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
-              <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+              <p className="rounded-3xl bg-card px-4 py-4 text-sm text-muted-foreground shadow-soft sm:px-5">
                 No hay planes de membresía.
               </p>
             )}
-          </div>
+          </section>
         )}
-      </PageCard>
+      </>
 
-      {isClientsModule && canManageClients && (
-        <Button
-          type="button"
-          aria-label="Nuevo cliente"
-          title="Nuevo cliente"
-          className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 h-14 rounded-full px-4 shadow-lg sm:hidden"
-          onClick={() => {
-            resetClientForm();
-            setShowClientForm(true);
-          }}
-        >
-          <UserPlus className="size-5" />
-        </Button>
-      )}
-
-      {isMembershipsModule && canManageCatalog && (
-        <Button
-          type="button"
-          aria-label="Nuevo plan"
-          title="Nuevo plan"
-          className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 h-14 rounded-full px-4 shadow-lg sm:hidden"
-          onClick={() => {
-            resetPlanForm();
-            setShowPlanForm(true);
-          }}
-        >
-          <Plus className="size-5" />
-        </Button>
-      )}
     </div>
   );
 }

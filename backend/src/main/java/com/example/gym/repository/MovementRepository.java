@@ -30,6 +30,12 @@ public interface MovementRepository extends JpaRepository<Movement, Long> {
     @Query("SELECT COALESCE(SUM(m.amount), 0) FROM Movement m WHERE m.createdAt >= :start AND m.createdAt < :end")
     java.math.BigDecimal sumAmountBetween(@Param("start") Instant start, @Param("end") Instant end);
 
+    @Query("SELECT COUNT(m) FROM Movement m WHERE m.createdBy.id = :userId AND m.createdAt >= :start AND m.createdAt < :end")
+    long countByCreatedByIdBetween(
+            @Param("userId") Long userId,
+            @Param("start") Instant start,
+            @Param("end") Instant end);
+
     @Query("SELECT COALESCE(SUM(m.amount), 0) FROM Movement m WHERE m.createdBy.id = :userId AND m.createdAt >= :start AND m.createdAt < :end")
     java.math.BigDecimal sumAmountByCreatedByIdBetween(
             @Param("userId") Long userId,

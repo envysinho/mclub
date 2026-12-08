@@ -65,9 +65,9 @@ public class DashboardService {
                 .toList();
 
         return new DashboardResponse(
-                clientRepository.count(),
+                clientRepository.countByDeletedAtIsNull(),
                 clientMembershipRepository.countByStatus(MembershipStatus.ACTIVE),
-                productRepository.count(),
+                productRepository.countByDeletedAtIsNull(),
                 todayRevenue,
                 recentMovements);
     }

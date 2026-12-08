@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Camera, CreditCard, LayoutDashboard, LogOut, Package, PanelLeftClose, PanelLeftOpen, QrCode, RotateCcw, ShieldCheck, Users, WalletCards } from "@/next/components/icons";
+import { BarChart3, Boxes, CreditCard, Home, LogOut, Package, PanelLeftClose, PanelLeftOpen, QrCode, Receipt, RotateCcw, ScanLine, ShieldCheck, Users, WalletCards } from "@/next/components/icons";
 import {
   Sidebar,
   SidebarContent,
@@ -12,13 +12,14 @@ import { cn } from "@/lib/utils";
 import { switchUiMode, UI_MODES } from "@/ui-mode";
 
 export const NAV_ITEMS = [
-  { id: "dashboard", icon: LayoutDashboard, label: "Inicio" },
+  { id: "dashboard", icon: Home, label: "Inicio" },
   { id: "clients", icon: Users, label: "Clientes" },
   { id: "memberships", icon: CreditCard, label: "Membresías" },
-  { id: "validation", icon: Camera, label: "Validación" },
-  { id: "qrAccess", icon: QrCode, label: "Acceso QR", roles: ["SUDO", "ACCESS"] },
+  { id: "validation", icon: ScanLine, label: "Validación" },
+  { id: "qrAccess", icon: QrCode, label: "Modo kiosco", roles: ["SUDO", "ACCESS"] },
   { id: "products", icon: Package, label: "Productos" },
   { id: "inventory", icon: Boxes, label: "Inventario" },
+  { id: "movements", icon: Receipt, label: "Movimientos" },
   { id: "cash", icon: WalletCards, label: "Caja" },
   { id: "reports", icon: BarChart3, label: "Reportes", roles: ["SUDO", "ADMIN"] },
   { id: "users", icon: ShieldCheck, label: "Usuarios", roles: ["SUDO", "ADMIN"] },

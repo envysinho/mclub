@@ -1,59 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  PackageCheck,
+  AlertTriangle,
+  Boxes,
+  ChevronRight,
+  Package,
   PackagePlus,
-  RotateCcw,
+  ShoppingCart,
   SlidersHorizontal,
-  TrendingDown,
-  TrendingUp,
 } from "@/next/components/icons";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
+import FilterTabs from "@/next/components/FilterTabs";
+import MonthNavigator, { monthTitle } from "@/next/components/MonthNavigator";
+import {
+  fieldInputClass,
+  FormRow,
+  FormSection,
+  FormSelect,
+  IosSwitch,
+  SheetIntro,
+  SheetSubmit,
+} from "@/next/components/ios-form";
 import { Button } from "@/next/components/ui/button";
-import {
-  Combobox,
-  ComboboxCollection,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/next/components/ui/combobox";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
-import {
-  Pagination,
-  PaginationButton,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/next/components/ui/pagination";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/next/components/ui/sheet";
+import { Sheet, SheetContent } from "@/next/components/ui/sheet";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { createStockMovement, getInventory } from "@/lib/api";
-import {
-  formatCurrency,
-  formatDate,
-  PAYMENT_METHOD_LABELS,
-  STOCK_MOVEMENT_TYPE_LABELS,
-} from "@/lib/constants";
-import { buildMonthOptions, formatMonthValue } from "@/lib/months";
+import { formatCurrency, PAYMENT_METHOD_LABELS } from "@/lib/constants";
+import { formatMonthValue } from "@/lib/months";
 import { cn } from "@/lib/utils";
-import StatTile from "@/next/components/StatTile";
 
 const EMPTY_MOVEMENT = {
   productId: "",
   type: "PURCHASE",
   quantity: "",
+  counted: "",
   purchaseAmount: "",
   paymentMethod: "EFECTIVO",
   yapeAmount: "",
@@ -62,167 +41,110 @@ const EMPTY_MOVEMENT = {
   note: "",
 };
 
-const PAYMENT_METHOD_OPTIONS = ["EFECTIVO", "YAPE", "MIXTO"];
-const INVENTORY_SUMMARY_PAGE_SIZE = 5;
-const STOCK_MOVEMENTS_PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
+const ADJUSTMENT_REASONS = ["Merma", "Vencido", "Pérdida", "Error de conteo", "Regalo"];
 
-function signedQuantity(value) {
-  if (value > 0) return `+${value}`;
-  return String(value);
+const PRODUCT_FILTERS = [
+  { value: "all", label: "Todos" },
+  { value: "mismatch", label: "No cuadran" },
+];
+
+const HISTORY_FILTERS = [
+  { value: "all", label: "Todo" },
+  { value: "PURCHASE", label: "Compras" },
+  { value: "SALE", label: "Ventas" },
+  { value: "ADJUSTMENT", label: "Correcciones" },
+];
+
+// One meaning per color: purchases green, sales pink (products), corrections blue.
+const MOVEMENT_KINDS = {
+  PURCHASE: { label: "Compra", icon: PackagePlus, tint: "bg-ios-green/14 text-ios-green" },
+  SALE: { label: "Venta", icon: ShoppingCart, tint: "bg-ios-pink/12 text-ios-pink" },
+  ADJUSTMENT: { label: "Corrección", icon: SlidersHorizontal, tint: "bg-ios-blue/12 text-ios-blue" },
+};
+
+const historyDateFormatter = new Intl.DateTimeFormat("es-PE", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function signed(value) {
+  const number = Number(value ?? 0);
+  if (number > 0) return `+${number}`;
+  if (number < 0) return `−${Math.abs(number)}`;
+  return "0";
 }
 
-function buildPaginationItems(currentPage, totalPages) {
-  if (totalPages <= 7) {
-    return Array.from({ length: totalPages }, (_, index) => ({
-      type: "page",
-      value: index + 1,
-    }));
-  }
-
-  const visiblePages = new Set([1, totalPages]);
-  const leftSibling = Math.max(2, currentPage - 1);
-  const rightSibling = Math.min(totalPages - 1, currentPage + 1);
-
-  for (let page = leftSibling; page <= rightSibling; page += 1) {
-    visiblePages.add(page);
-  }
-
-  if (currentPage <= 4) {
-    for (let page = 2; page <= Math.min(5, totalPages - 1); page += 1) {
-      visiblePages.add(page);
-    }
-  }
-
-  if (currentPage >= totalPages - 3) {
-    for (let page = Math.max(2, totalPages - 4); page <= totalPages - 1; page += 1) {
-      visiblePages.add(page);
-    }
-  }
-
-  const sortedPages = [...visiblePages].sort((firstPage, secondPage) => firstPage - secondPage);
-
-  return sortedPages.reduce((items, page, index) => {
-    const previousPage = sortedPages[index - 1];
-    if (previousPage && page - previousPage > 1) {
-      if (page - previousPage === 2) {
-        items.push({ type: "page", value: previousPage + 1 });
-      } else {
-        items.push({ type: "ellipsis", key: `${previousPage}-${page}` });
-      }
-    }
-    items.push({ type: "page", value: page });
-    return items;
-  }, []);
+function units(value) {
+  const number = Math.abs(Number(value ?? 0));
+  return `${number} ${number === 1 ? "unidad" : "unidades"}`;
 }
 
-function InventoryStatCard(props) {
-  return <StatTile {...props} />;
+/** Compares what the system expects with what is registered. */
+function stockStatus(product) {
+  const difference = Number(product.currentStock) - Number(product.expectedStock);
+  if (difference === 0) return { matches: true, label: "Cuadra", className: "text-ios-green" };
+  if (difference < 0) return { matches: false, label: `Faltan ${Math.abs(difference)}`, className: "text-ios-red" };
+  return { matches: false, label: `Sobran ${difference}`, className: "text-ios-orange" };
 }
 
-function InventoryProductMobileCard({ product, renderStockBadge }) {
-  const difference = product.currentStock - product.expectedStock;
-  const metrics = [
-    ["Inicial", product.openingStock, "default"],
-    ["Entradas", product.entries, "positive"],
-    ["Costo entradas", formatCurrency(product.stockPurchaseExpenseAmount), "expense"],
-    ["Ventas", product.sales, "default"],
-    ["Ajustes", signedQuantity(product.adjustments), "default"],
-    ["Esperado", product.expectedStock, "default"],
-    ["Actual", product.currentStock, difference === 0 ? "strong" : "warning"],
-  ];
-
+function SectionTitle({ children, aside }) {
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Producto</p>
-          <h3 className="mt-0.5 break-words font-semibold leading-snug">
-            {product.productName}
-          </h3>
-        </div>
-        <div className="shrink-0">{renderStockBadge(product)}</div>
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {metrics.map(([label, value, tone]) => (
-          <div
-            key={label}
-            className={cn(
-              "rounded-xl bg-muted/60 px-3 py-2",
-              tone === "strong" && "border-primary/20 bg-primary/5",
-              tone === "positive" && "border-emerald-500/20 bg-emerald-500/5",
-              tone === "expense" && "border-destructive/20 bg-destructive/5",
-              tone === "warning" && "border-yellow-500/30 bg-yellow-500/10"
-            )}
-          >
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-0.5 font-medium">{value}</p>
-          </div>
-        ))}
-      </div>
+    <div className="flex items-center justify-between gap-3 px-1">
+      <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
+      {aside}
     </div>
   );
 }
 
-function StockMovementMobileCard({ movement }) {
-  const isNegative = movement.quantityDelta < 0;
-
+function ShowMoreButton({ hidden, onClick }) {
+  if (hidden <= 0) return null;
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">
-              {STOCK_MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              {formatDate(movement.createdAt)}
-            </span>
-          </div>
-          <h3 className="break-words font-medium leading-snug">
-            {movement.productName}
-          </h3>
-          <p className="break-words text-sm text-muted-foreground">
-            {movement.note ?? "Sin nota"}
-          </p>
-          {movement.expenseAmount != null && (
-            <p className="text-xs text-muted-foreground">
-              Egreso {formatCurrency(movement.expenseAmount)} ·{" "}
-              {PAYMENT_METHOD_LABELS[movement.expensePaymentMethod] ?? movement.expensePaymentMethod}
-              {movement.expensePaidFromCashRegister ? " · Sale de caja" : " · Fuera de caja"}
-            </p>
-          )}
-        </div>
-        <strong
-          className={cn(
-            "shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-sm",
-            isNegative
-              ? "bg-destructive/10 text-destructive"
-              : "bg-primary/10 text-primary"
-          )}
-        >
-          {signedQuantity(movement.quantityDelta)}
-        </strong>
-      </div>
+    <button
+      type="button"
+      onClick={onClick}
+      className="h-12 w-full rounded-2xl bg-card text-base font-medium text-primary shadow-soft transition-transform outline-none active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      Ver más ({hidden})
+    </button>
+  );
+}
+
+/** A line of the product's monthly count: label on the left, amount on the right. */
+function CountRow({ label, hint, value, strong, valueClass }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+      <span className="min-w-0">
+        <span className={cn("block text-base", strong && "font-semibold")}>{label}</span>
+        {hint && <span className="block text-[13px] text-muted-foreground">{hint}</span>}
+      </span>
+      <span className={cn("shrink-0 text-base tabular-nums", strong ? "font-semibold" : "text-muted-foreground", valueClass)}>
+        {value}
+      </span>
     </div>
   );
 }
 
 function Inventory() {
   const { logout, user } = useAuth();
+  const canManageInventory = user?.role === "SUDO" || user?.role === "ADMIN";
+
   const [month, setMonth] = useState(() => formatMonthValue(new Date()));
   const [inventory, setInventory] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [productFilter, setProductFilter] = useState("all");
+  const [historyFilter, setHistoryFilter] = useState("all");
+  const [visibleProducts, setVisibleProducts] = useState(PAGE_SIZE);
+  const [visibleHistory, setVisibleHistory] = useState(PAGE_SIZE);
+  const [detailProductId, setDetailProductId] = useState(null);
   const [showMovementForm, setShowMovementForm] = useState(false);
   const [movementForm, setMovementForm] = useState(EMPTY_MOVEMENT);
   const [formError, setFormError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [summaryPage, setSummaryPage] = useState(1);
-  const [movementsPage, setMovementsPage] = useState(1);
-  const [isMovementFabVisible, setIsMovementFabVisible] = useState(true);
-  const hasUserScrolledInventoryRef = useRef(false);
-
-  const canManageInventory = user?.role === "SUDO" || user?.role === "ADMIN";
 
   const handleUnauthorized = useCallback(() => {
     logout();
@@ -245,197 +167,59 @@ function Inventory() {
     loadInventory();
   }, [loadInventory]);
 
-  const totals = useMemo(() => {
-    const products = inventory?.products ?? [];
-    const purchaseExpenses = products.reduce(
-      (total, product) => total + Number(product.stockPurchaseExpenseAmount ?? 0),
-      0
-    );
-    const stockTotals = products.reduce(
-      (acc, product) => ({
-        entries: acc.entries + product.entries,
-        sales: acc.sales + product.sales,
-        adjustments: acc.adjustments + product.adjustments,
-        currentStock: acc.currentStock + product.currentStock,
-      }),
-      { entries: 0, sales: 0, adjustments: 0, currentStock: 0 }
-    );
-    return { ...stockTotals, purchaseExpenses };
-  }, [inventory]);
-
-  const monthOptions = useMemo(buildMonthOptions, []);
-  const selectedMonthOption = useMemo(
-    () => monthOptions.find((option) => option.value === month) ?? monthOptions[0],
-    [month, monthOptions]
-  );
-
-  const inventoryProducts = inventory?.products ?? [];
-  const stockMovements = inventory?.movements ?? [];
-
-  const totalSummaryPages = Math.max(
-    1,
-    Math.ceil(inventoryProducts.length / INVENTORY_SUMMARY_PAGE_SIZE)
-  );
-  const summaryPageStart = (summaryPage - 1) * INVENTORY_SUMMARY_PAGE_SIZE;
-  const paginatedInventoryProducts = inventoryProducts.slice(
-    summaryPageStart,
-    summaryPageStart + INVENTORY_SUMMARY_PAGE_SIZE
-  );
-  const summaryPageItems = buildPaginationItems(summaryPage, totalSummaryPages);
-  const visibleSummaryStart = inventoryProducts.length ? summaryPageStart + 1 : 0;
-  const visibleSummaryEnd = Math.min(
-    summaryPageStart + INVENTORY_SUMMARY_PAGE_SIZE,
-    inventoryProducts.length
-  );
-
-  const totalMovementPages = Math.max(
-    1,
-    Math.ceil(stockMovements.length / STOCK_MOVEMENTS_PAGE_SIZE)
-  );
-  const movementPageStart = (movementsPage - 1) * STOCK_MOVEMENTS_PAGE_SIZE;
-  const paginatedStockMovements = stockMovements.slice(
-    movementPageStart,
-    movementPageStart + STOCK_MOVEMENTS_PAGE_SIZE
-  );
-  const movementPageItems = buildPaginationItems(movementsPage, totalMovementPages);
-  const visibleMovementStart = stockMovements.length ? movementPageStart + 1 : 0;
-  const visibleMovementEnd = Math.min(
-    movementPageStart + STOCK_MOVEMENTS_PAGE_SIZE,
-    stockMovements.length
-  );
-
   useEffect(() => {
-    setSummaryPage((currentPage) => Math.min(currentPage, totalSummaryPages));
-  }, [totalSummaryPages]);
+    setVisibleProducts(PAGE_SIZE);
+    setVisibleHistory(PAGE_SIZE);
+  }, [month, productFilter, historyFilter]);
 
-  useEffect(() => {
-    setMovementsPage((currentPage) => Math.min(currentPage, totalMovementPages));
-  }, [totalMovementPages]);
+  const products = inventory?.products ?? [];
+  const movements = inventory?.movements ?? [];
 
-  useEffect(() => {
-    setSummaryPage(1);
-    setMovementsPage(1);
-  }, [month]);
+  const totals = useMemo(
+    () =>
+      products.reduce(
+        (acc, product) => ({
+          entries: acc.entries + Number(product.entries ?? 0),
+          spent: acc.spent + Number(product.stockPurchaseExpenseAmount ?? 0),
+          sales: acc.sales + Number(product.sales ?? 0),
+          adjustments: acc.adjustments + Number(product.adjustments ?? 0),
+          stock: acc.stock + Number(product.currentStock ?? 0),
+        }),
+        { entries: 0, spent: 0, sales: 0, adjustments: 0, stock: 0 }
+      ),
+    [products]
+  );
 
-  useEffect(() => {
-    if (isLoading) {
-      hasUserScrolledInventoryRef.current = false;
-      setIsMovementFabVisible(true);
-    }
-  }, [isLoading]);
+  const mismatchCount = products.filter((product) => !stockStatus(product).matches).length;
+  const filteredProducts =
+    productFilter === "mismatch" ? products.filter((product) => !stockStatus(product).matches) : products;
+  const filteredHistory =
+    historyFilter === "all" ? movements : movements.filter((movement) => movement.type === historyFilter);
 
-  useEffect(() => {
-    const desktopQuery = window.matchMedia("(min-width: 768px)");
-    let animationFrame = null;
+  const detailProduct = products.find((product) => product.productId === detailProductId) ?? null;
+  const formProduct = products.find((product) => String(product.productId) === movementForm.productId) ?? null;
+  const adjustmentDelta =
+    movementForm.type === "ADJUSTMENT" && formProduct && movementForm.counted !== ""
+      ? Number(movementForm.counted) - Number(formProduct.currentStock)
+      : 0;
 
-    const updateFabVisibility = () => {
-      if (!desktopQuery.matches || !hasUserScrolledInventoryRef.current) {
-        setIsMovementFabVisible(true);
-        return;
-      }
-
-      const threshold = 160;
-      const scrollBottom = window.scrollY + window.innerHeight;
-      const pageBottom = document.documentElement.scrollHeight;
-      setIsMovementFabVisible(scrollBottom < pageBottom - threshold);
-    };
-
-    const scheduleUpdate = (shouldMarkUserScroll = false) => {
-      if (shouldMarkUserScroll && desktopQuery.matches) {
-        hasUserScrolledInventoryRef.current = true;
-      }
-
-      if (animationFrame) {
-        return;
-      }
-
-      animationFrame = window.requestAnimationFrame(() => {
-        animationFrame = null;
-        updateFabVisibility();
-      });
-    };
-
-    const handleScroll = () => scheduleUpdate(false);
-    const handleWheel = () => scheduleUpdate(true);
-    const handleKeyDown = (event) => {
-      if (
-        ["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "].includes(event.key)
-      ) {
-        scheduleUpdate(true);
-      }
-    };
-
-    setIsMovementFabVisible(true);
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("wheel", handleWheel, { passive: true });
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleScroll);
-    desktopQuery.addEventListener("change", updateFabVisibility);
-
-    return () => {
-      if (animationFrame) {
-        window.cancelAnimationFrame(animationFrame);
-      }
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleScroll);
-      desktopQuery.removeEventListener("change", updateFabVisibility);
-    };
-  }, []);
-
-  const renderInventoryPagination = ({
-    currentPage,
-    totalPages,
-    pageItems,
-    visibleStart,
-    visibleEnd,
-    totalItems,
-    onPageChange,
-  }) =>
-    totalPages > 1 && (
-      <div className="flex flex-col items-start gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-start sm:gap-3">
-        <Pagination className="mx-0 w-auto">
-          <PaginationContent>
-            <PaginationItem>
-              <PaginationPrevious
-                disabled={currentPage === 1}
-                onClick={() => onPageChange((page) => Math.max(1, page - 1))}
-              />
-            </PaginationItem>
-            {pageItems.map((item) => (
-              <PaginationItem key={item.type === "page" ? item.value : item.key}>
-                {item.type === "page" ? (
-                  <PaginationButton
-                    isActive={currentPage === item.value}
-                    aria-label={`Ir a pagina ${item.value}`}
-                    onClick={() => onPageChange(item.value)}
-                  >
-                    {item.value}
-                  </PaginationButton>
-                ) : (
-                  <PaginationEllipsis />
-                )}
-              </PaginationItem>
-            ))}
-            <PaginationItem>
-              <PaginationNext
-                disabled={currentPage === totalPages}
-                onClick={() => onPageChange((page) => Math.min(totalPages, page + 1))}
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-        <p className="text-sm text-muted-foreground">
-          Mostrando {visibleStart}-{visibleEnd} de {totalItems}
-        </p>
-      </div>
-    );
+  const openMovementForm = (type, productId = "") => {
+    setMovementForm({ ...EMPTY_MOVEMENT, type, productId: productId ? String(productId) : "" });
+    setFormError(null);
+    setDetailProductId(null);
+    setShowMovementForm(true);
+  };
 
   const resetMovementForm = () => {
     setMovementForm(EMPTY_MOVEMENT);
     setShowMovementForm(false);
     setFormError(null);
+  };
+
+  const setPurchaseYape = (value) => {
+    const total = Math.round(Number(movementForm.purchaseAmount || 0) * 100);
+    const remaining = Math.max(0, total - Math.round(Number(value || 0) * 100)) / 100;
+    setMovementForm({ ...movementForm, yapeAmount: value, cashAmount: value === "" ? "" : remaining.toFixed(2) });
   };
 
   const handleMovementSubmit = async (event) => {
@@ -444,28 +228,33 @@ function Inventory() {
     setIsSubmitting(true);
 
     try {
-      if (movementForm.type === "PURCHASE" && Number(movementForm.purchaseAmount || 0) <= 0) {
-        throw new Error("Ingresa el costo total de la entrada");
+      const isPurchase = movementForm.type === "PURCHASE";
+      if (!formProduct) {
+        throw new Error("Elige el producto");
+      }
+      if (isPurchase && !(Number(movementForm.quantity) > 0)) {
+        throw new Error("Indica cuántas unidades llegaron");
+      }
+      if (isPurchase && Number(movementForm.purchaseAmount || 0) <= 0) {
+        throw new Error("Ingresa cuánto pagaste por la compra");
+      }
+      if (!isPurchase && movementForm.counted === "") {
+        throw new Error("Indica cuántas unidades hay realmente");
+      }
+      if (!isPurchase && adjustmentDelta === 0) {
+        throw new Error("El conteo coincide con el stock: no hay nada que corregir");
       }
 
       await createStockMovement(
         {
           productId: Number(movementForm.productId),
           type: movementForm.type,
-          quantity: Number(movementForm.quantity),
-          purchaseAmount:
-            movementForm.type === "PURCHASE" ? Number(movementForm.purchaseAmount) : null,
-          paymentMethod: movementForm.type === "PURCHASE" ? movementForm.paymentMethod : null,
-          yapeAmount:
-            movementForm.type === "PURCHASE" && movementForm.paymentMethod === "MIXTO"
-              ? Number(movementForm.yapeAmount || 0)
-              : null,
-          cashAmount:
-            movementForm.type === "PURCHASE" && movementForm.paymentMethod === "MIXTO"
-              ? Number(movementForm.cashAmount || 0)
-              : null,
-          paidFromCashRegister:
-            movementForm.type === "PURCHASE" ? movementForm.paidFromCashRegister : false,
+          quantity: isPurchase ? Number(movementForm.quantity) : adjustmentDelta,
+          purchaseAmount: isPurchase ? Number(movementForm.purchaseAmount) : null,
+          paymentMethod: isPurchase ? movementForm.paymentMethod : null,
+          yapeAmount: isPurchase && movementForm.paymentMethod === "MIXTO" ? Number(movementForm.yapeAmount || 0) : null,
+          cashAmount: isPurchase && movementForm.paymentMethod === "MIXTO" ? Number(movementForm.cashAmount || 0) : null,
+          paidFromCashRegister: isPurchase ? movementForm.paidFromCashRegister : false,
           note: movementForm.note.trim() || null,
         },
         handleUnauthorized
@@ -479,196 +268,416 @@ function Inventory() {
     }
   };
 
-  const movementTypeButtonClass = (value) =>
-    cn(
-      "inline-flex h-10 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium transition-all",
-      movementForm.type === value
-        ? "bg-card text-foreground shadow-sm"
-        : "text-muted-foreground hover:text-foreground"
-    );
-
-  const renderStockBadge = (product) => {
-    const difference = product.currentStock - product.expectedStock;
-    if (difference === 0) {
-      return <Badge variant="secondary">Cuadrado</Badge>;
-    }
-
-    return (
-      <Badge
-        className="border-yellow-500/30 bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
-      >
-        Dif. {signedQuantity(difference)}
-      </Badge>
-    );
-  };
+  const isPurchaseForm = movementForm.type === "PURCHASE";
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageCard>
-        {error && (
-          <p className="mb-4 text-sm text-destructive" role="alert">
-            {error}
-          </p>
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <MonthNavigator month={month} onChange={setMonth} />
+
+      {error && (
+        <p className="px-1 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+
+      {/* Month summary in plain words */}
+      <section aria-label="Resumen del mes" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        {[
+          {
+            label: "Compraste",
+            icon: PackagePlus,
+            value: units(totals.entries),
+            hint: `Gastaste ${formatCurrency(totals.spent)}`,
+          },
+          { label: "Vendiste", icon: ShoppingCart, value: units(totals.sales), hint: "Ventas de productos" },
+          {
+            label: "Correcciones",
+            icon: SlidersHorizontal,
+            value: signed(totals.adjustments),
+            hint: "Unidades sumadas o quitadas",
+          },
+          { label: "Quedan", icon: Boxes, value: units(totals.stock), hint: "Entre todos los productos" },
+        ].map(({ label, icon: Icon, value, hint }) => (
+          <div key={label} className="min-w-0 rounded-2xl bg-card p-3.5 shadow-soft sm:rounded-3xl sm:p-5">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+              <Icon className="size-4" />
+              {label}
+            </p>
+            {isLoading ? (
+              <Skeleton className="mt-2 h-7 w-24 rounded-lg" />
+            ) : (
+              <p className="mt-1 text-lg leading-tight font-bold tracking-tight tabular-nums break-words sm:text-2xl">{value}</p>
+            )}
+            <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{hint}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* What you can do */}
+      {canManageInventory && (
+        <section aria-label="Acciones de inventario" className="grid gap-3 sm:grid-cols-2">
+          {[
+            {
+              type: "PURCHASE",
+              icon: PackagePlus,
+              tint: "bg-ios-green/14 text-ios-green",
+              title: "Registrar compra",
+              text: "Llegó mercadería: suma unidades y anota el gasto",
+            },
+            {
+              type: "ADJUSTMENT",
+              icon: SlidersHorizontal,
+              tint: "bg-ios-blue/12 text-ios-blue",
+              title: "Corregir stock",
+              text: "Contaste y no coincide: merma, pérdida o error",
+            },
+          ].map(({ type, icon: Icon, tint, title, text }) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => openMovementForm(type)}
+              className="flex items-center gap-4 rounded-3xl bg-card p-4 text-left shadow-soft transition-transform outline-none active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
+            >
+              <span className={cn("flex size-12 shrink-0 items-center justify-center rounded-full", tint)}>
+                <Icon className="size-6" weight="fill" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-semibold">{title}</span>
+                <span className="block text-sm text-muted-foreground">{text}</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-muted-foreground/60" weight="bold" />
+            </button>
+          ))}
+        </section>
+      )}
+
+      {/* Products */}
+      <section aria-label="Stock por producto" className="space-y-2">
+        <SectionTitle>Stock por producto</SectionTitle>
+
+        {!isLoading && mismatchCount > 0 && productFilter === "all" && (
+          <button
+            type="button"
+            onClick={() => setProductFilter("mismatch")}
+            className="flex w-full items-center gap-3 rounded-2xl bg-ios-orange/14 px-4 py-3 text-left text-ios-orange outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <AlertTriangle className="size-5 shrink-0" weight="fill" />
+            <span className="min-w-0 flex-1 text-sm">
+              <strong className="font-semibold">
+                {mismatchCount} {mismatchCount === 1 ? "producto no cuadra" : "productos no cuadran"}.
+              </strong>{" "}
+              Lo registrado no coincide con las compras y ventas del mes.
+            </span>
+            <ChevronRight className="size-4 shrink-0" weight="bold" />
+          </button>
         )}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Combobox
-            items={monthOptions}
-            value={selectedMonthOption}
-            onValueChange={(option) => {
-              if (option) {
-                setMonth(option.value);
-              }
-            }}
-            itemToStringLabel={(option) => option.label}
-            itemToStringValue={(option) => option.value}
-            isItemEqualToValue={(item, value) => item.value === value.value}
-            filter={(option, query) =>
-              option.label.toLowerCase().includes(query.toLowerCase()) ||
-              option.value.includes(query)
-            }
-            aria-label="Seleccionar mes de inventario"
-          >
-            <ComboboxInput
-              className="w-full sm:w-48"
-              readOnly
-              aria-label="Seleccionar mes de inventario"
-            />
-            <ComboboxContent>
-              <ComboboxList>
-                <ComboboxEmpty>Sin meses</ComboboxEmpty>
-                <ComboboxCollection>
-                  {(option) => (
-                    <ComboboxItem key={option.value} value={option}>
-                      {option.label}
-                    </ComboboxItem>
-                  )}
-                </ComboboxCollection>
-              </ComboboxList>
-            </ComboboxContent>
-          </Combobox>
-
-          {canManageInventory && (
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              onClick={() => {
-                resetMovementForm();
-                setShowMovementForm(true);
-              }}
-            >
-              <PackagePlus />
-              Entrada / ajuste
-            </Button>
+        <div className="flex items-center justify-between gap-3 px-1">
+          <FilterTabs
+            ariaLabel="Filtrar productos"
+            options={PRODUCT_FILTERS}
+            value={productFilter}
+            onChange={setProductFilter}
+          />
+          {!isLoading && (
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {filteredProducts.length} {filteredProducts.length === 1 ? "producto" : "productos"}
+            </span>
           )}
         </div>
 
-        {canManageInventory && (
-          <Sheet
-            open={showMovementForm}
-            onOpenChange={(open) => {
-              if (!open) {
-                resetMovementForm();
-              } else {
-                setShowMovementForm(true);
-              }
-            }}
-          >
-            <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-              <SheetHeader className="border-b pr-12">
-                <SheetTitle>Movimiento de stock</SheetTitle>
-                <SheetDescription>Registra entrada, costo de compra o ajuste de inventario.</SheetDescription>
-              </SheetHeader>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+          {isLoading ? (
+            <div className="space-y-3 py-2">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} className="h-12 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : filteredProducts.length ? (
+            <ul>
+              {filteredProducts.slice(0, visibleProducts).map((product) => {
+                const status = stockStatus(product);
+                return (
+                  <li key={product.productId} className="group/row">
+                    <button
+                      type="button"
+                      onClick={() => setDetailProductId(product.productId)}
+                      className="flex w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+                    >
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ios-pink/12 text-ios-pink">
+                        <Package className="size-5" weight="fill" />
+                      </span>
+                      <span className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{product.productName}</span>
+                          <span className={cn("block truncate text-sm", status.className)}>
+                            {status.matches ? "✓ Cuadra" : status.label}
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {signed(product.entries)} compras · −{product.sales} ventas
+                            </span>
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-lg font-semibold tabular-nums">{product.currentStock}</span>
+                          <span className="block text-[11px] text-muted-foreground">quedan</span>
+                        </span>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" weight="bold" />
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="py-4 text-sm text-muted-foreground">
+              {productFilter === "mismatch" ? "Todos los productos cuadran. 👌" : "No hay productos registrados."}
+            </p>
+          )}
+        </div>
+        <ShowMoreButton
+          hidden={filteredProducts.length - visibleProducts}
+          onClick={() => setVisibleProducts((count) => count + PAGE_SIZE)}
+        />
+      </section>
 
-              <form onSubmit={handleMovementSubmit} className="grid gap-4 px-4 pb-4">
-                <div
-                  className="grid grid-cols-2 gap-1 rounded-2xl bg-muted p-1"
-                  role="group"
-                  aria-label="Tipo de movimiento"
+      {/* History */}
+      <section aria-label="Historial del mes" className="space-y-2">
+        <SectionTitle>Historial del mes</SectionTitle>
+        <div className="flex items-center justify-between gap-3 px-1">
+          <FilterTabs
+            ariaLabel="Filtrar historial"
+            options={HISTORY_FILTERS}
+            value={historyFilter}
+            onChange={setHistoryFilter}
+          />
+        </div>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-soft sm:px-5">
+          {isLoading ? (
+            <div className="space-y-3 py-2">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} className="h-12 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : filteredHistory.length ? (
+            <ul>
+              {filteredHistory.slice(0, visibleHistory).map((movement) => {
+                const kind = MOVEMENT_KINDS[movement.type] ?? MOVEMENT_KINDS.ADJUSTMENT;
+                const Icon = kind.icon;
+                const date = movement.createdAt ? new Date(movement.createdAt) : null;
+                const meta = [
+                  kind.label,
+                  date && !Number.isNaN(date.getTime()) ? historyDateFormatter.format(date).replace(".", "") : null,
+                  movement.expenseAmount != null
+                    ? `${formatCurrency(movement.expenseAmount)} ${
+                        PAYMENT_METHOD_LABELS[movement.expensePaymentMethod] ?? movement.expensePaymentMethod ?? ""
+                      }${movement.expensePaidFromCashRegister ? " · de caja" : ""}`
+                    : null,
+                  movement.note,
+                ].filter(Boolean);
+                const isNegative = movement.quantityDelta < 0;
+                return (
+                  <li key={movement.id} className="group/row flex items-center gap-3 sm:gap-4">
+                    <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", kind.tint)}>
+                      <Icon className="size-5" weight="fill" />
+                    </span>
+                    <div className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{movement.productName}</p>
+                        <p className="truncate text-sm text-muted-foreground">{meta.join(" · ")}</p>
+                      </div>
+                      <strong
+                        className={cn(
+                          "shrink-0 text-base font-semibold tabular-nums",
+                          isNegative ? "text-muted-foreground" : "text-ios-green"
+                        )}
+                      >
+                        {signed(movement.quantityDelta)}
+                      </strong>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="py-4 text-sm text-muted-foreground">No hay movimientos de stock en este mes.</p>
+          )}
+        </div>
+        <ShowMoreButton
+          hidden={filteredHistory.length - visibleHistory}
+          onClick={() => setVisibleHistory((count) => count + PAGE_SIZE)}
+        />
+      </section>
+
+      {/* Product card: the month's count, step by step */}
+      <Sheet
+        open={Boolean(detailProduct)}
+        onOpenChange={(open) => {
+          if (!open) setDetailProductId(null);
+        }}
+      >
+        <SheetContent presentation="card">
+          {detailProduct && (
+            <>
+              <SheetIntro
+                icon={Package}
+                tintClass="bg-ios-pink/12 text-ios-pink"
+                title={detailProduct.productName}
+                description={`${monthTitle(month)} · quedan ${units(detailProduct.currentStock)}`}
+              />
+              <div className="grid gap-5 px-4 pb-6">
+                <FormSection
+                  title="La cuenta del mes"
+                  footer={
+                    stockStatus(detailProduct).matches
+                      ? "Lo registrado coincide con lo que debería haber. Todo en orden."
+                      : "No coincide: puede ser una venta sin registrar, merma o un error de conteo. Cuenta las unidades y usa Corregir stock."
+                  }
                 >
-                  <button
-                    type="button"
-                    className={movementTypeButtonClass("PURCHASE")}
-                    onClick={() => setMovementForm({ ...movementForm, type: "PURCHASE" })}
-                  >
-                    Entrada
-                  </button>
-                  <button
-                    type="button"
-                    className={movementTypeButtonClass("ADJUSTMENT")}
-                    onClick={() =>
-                      setMovementForm({
-                        ...movementForm,
-                        type: "ADJUSTMENT",
-                        purchaseAmount: "",
-                        yapeAmount: "",
-                        cashAmount: "",
-                        paidFromCashRegister: true,
-                      })
+                  <CountRow label="Al empezar el mes" value={detailProduct.openingStock} />
+                  <CountRow
+                    label="Compras"
+                    hint={
+                      Number(detailProduct.stockPurchaseExpenseAmount) > 0
+                        ? `Gastaste ${formatCurrency(detailProduct.stockPurchaseExpenseAmount)}`
+                        : undefined
                     }
-                  >
-                    Ajuste
-                  </button>
-                </div>
+                    value={signed(detailProduct.entries)}
+                    valueClass={Number(detailProduct.entries) > 0 ? "text-ios-green" : undefined}
+                  />
+                  <CountRow label="Ventas" value={`−${detailProduct.sales}`} />
+                  <CountRow label="Correcciones" value={signed(detailProduct.adjustments)} />
+                  <CountRow label="Debería haber" value={detailProduct.expectedStock} strong />
+                  <CountRow
+                    label="Registrado"
+                    value={detailProduct.currentStock}
+                    strong
+                    valueClass={stockStatus(detailProduct).className}
+                  />
+                  <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                    <span className="text-base">Resultado</span>
+                    <span className={cn("text-base font-semibold", stockStatus(detailProduct).className)}>
+                      {stockStatus(detailProduct).matches ? "✓ Cuadra" : stockStatus(detailProduct).label}
+                    </span>
+                  </div>
+                </FormSection>
 
-                <div className="space-y-2">
-                  <Label htmlFor="inventoryProduct">Producto</Label>
-                  <select
+                {canManageInventory && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-12 rounded-2xl bg-card text-base text-primary shadow-soft"
+                      onClick={() => openMovementForm("PURCHASE", detailProduct.productId)}
+                    >
+                      <PackagePlus className="size-5" />
+                      Compra
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-12 rounded-2xl bg-card text-base text-primary shadow-soft"
+                      onClick={() => openMovementForm("ADJUSTMENT", detailProduct.productId)}
+                    >
+                      <SlidersHorizontal className="size-5" />
+                      Corregir
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Purchase / correction form */}
+      {canManageInventory && (
+        <Sheet
+          open={showMovementForm}
+          onOpenChange={(open) => {
+            if (!open) resetMovementForm();
+          }}
+        >
+          <SheetContent presentation="card">
+            <SheetIntro
+              icon={isPurchaseForm ? PackagePlus : SlidersHorizontal}
+              tintClass={isPurchaseForm ? "bg-ios-green/14 text-ios-green" : "bg-ios-blue/12 text-ios-blue"}
+              title={isPurchaseForm ? "Registrar compra" : "Corregir stock"}
+              description={
+                isPurchaseForm
+                  ? "Suma las unidades que llegaron y anota lo que pagaste."
+                  : "Cuenta cuántas unidades hay de verdad; el ajuste se calcula solo."
+              }
+            />
+            <form onSubmit={handleMovementSubmit} className="grid gap-5 px-4 pb-6">
+              <FormSection>
+                <FormRow label="Producto" htmlFor="inventoryProduct">
+                  <FormSelect
                     id="inventoryProduct"
-                    className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
                     value={movementForm.productId}
-                    onChange={(event) =>
-                      setMovementForm({ ...movementForm, productId: event.target.value })
-                    }
+                    onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value })}
                     required
                   >
-                    <option value="">Seleccionar producto</option>
-                    {(inventory?.products ?? []).map((product) => (
-                      <option key={product.productId} value={product.productId}>
-                        {product.productName} · Stock {product.currentStock}
+                    <option value="">Elegir</option>
+                    {products.map((product) => (
+                      <option key={product.productId} value={String(product.productId)}>
+                        {product.productName}
                       </option>
                     ))}
-                  </select>
-                </div>
+                  </FormSelect>
+                </FormRow>
+                {formProduct && (
+                  <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                    <span className="text-base">Stock registrado</span>
+                    <span className="text-base text-muted-foreground tabular-nums">{units(formProduct.currentStock)}</span>
+                  </div>
+                )}
+              </FormSection>
 
-                <div className="space-y-2">
-                  <Label htmlFor="inventoryQuantity">
-                    {movementForm.type === "ADJUSTMENT" ? "Cantidad (+/-)" : "Cantidad"}
-                  </Label>
-                  <Input
-                    id="inventoryQuantity"
-                    type="number"
-                    min={movementForm.type === "PURCHASE" ? "1" : undefined}
-                    value={movementForm.quantity}
-                    onChange={(event) =>
-                      setMovementForm({ ...movementForm, quantity: event.target.value })
-                    }
-                    required
-                  />
-                </div>
-
-                {movementForm.type === "PURCHASE" && (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="purchaseAmount">Costo total del egreso</Label>
-                      <Input
-                        id="purchaseAmount"
+              {isPurchaseForm ? (
+                <>
+                  <FormSection title="La compra">
+                    <FormRow label="Unidades que llegaron" htmlFor="inventoryQuantity">
+                      <input
+                        id="inventoryQuantity"
                         type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={movementForm.purchaseAmount}
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        placeholder="0"
+                        className={cn(fieldInputClass, "tabular-nums")}
+                        value={movementForm.quantity}
                         onChange={(event) =>
-                          setMovementForm({ ...movementForm, purchaseAmount: event.target.value })
+                          setMovementForm({ ...movementForm, quantity: event.target.value.replace(/\D/g, "") })
                         }
                         required
                       />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="purchasePaymentMethod">Medio de pago</Label>
-                      <select
+                    </FormRow>
+                    <FormRow label="Pagaste en total" htmlFor="purchaseAmount">
+                      <span className="text-base text-muted-foreground">S/</span>
+                      <input
+                        id="purchaseAmount"
+                        type="number"
+                        inputMode="decimal"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="0.00"
+                        className={cn(fieldInputClass, "tabular-nums")}
+                        value={movementForm.purchaseAmount}
+                        onChange={(event) =>
+                          setMovementForm({
+                            ...movementForm,
+                            purchaseAmount: event.target.value,
+                            yapeAmount: "",
+                            cashAmount: "",
+                          })
+                        }
+                        required
+                      />
+                    </FormRow>
+                    <FormRow label="Pagaste con" htmlFor="purchasePaymentMethod">
+                      <FormSelect
                         id="purchasePaymentMethod"
-                        className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
                         value={movementForm.paymentMethod}
                         onChange={(event) =>
                           setMovementForm({
@@ -679,289 +688,128 @@ function Inventory() {
                           })
                         }
                       >
-                        {PAYMENT_METHOD_OPTIONS.map((method) => (
-                          <option key={method} value={method}>
-                            {PAYMENT_METHOD_LABELS[method]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
+                        <option value="EFECTIVO">Efectivo</option>
+                        <option value="YAPE">Yape</option>
+                        <option value="MIXTO">Yape + efectivo</option>
+                      </FormSelect>
+                    </FormRow>
                     {movementForm.paymentMethod === "MIXTO" && (
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-2">
-                          <Label htmlFor="purchaseYapeAmount">Yape</Label>
-                          <Input
+                      <>
+                        <FormRow label="Por Yape" htmlFor="purchaseYapeAmount">
+                          <span className="text-base text-muted-foreground">S/</span>
+                          <input
                             id="purchaseYapeAmount"
                             type="number"
+                            inputMode="decimal"
                             min="0"
                             step="0.01"
+                            placeholder="0.00"
+                            className={cn(fieldInputClass, "tabular-nums")}
                             value={movementForm.yapeAmount}
-                            onChange={(event) =>
-                              setMovementForm({ ...movementForm, yapeAmount: event.target.value })
-                            }
+                            onChange={(event) => setPurchaseYape(event.target.value)}
                           />
+                        </FormRow>
+                        <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                          <span className="text-base">En efectivo</span>
+                          <span className="text-base text-muted-foreground tabular-nums">
+                            {formatCurrency(movementForm.cashAmount || 0)}
+                          </span>
                         </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="purchaseCashAmount">Efectivo</Label>
-                          <Input
-                            id="purchaseCashAmount"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={movementForm.cashAmount}
-                            onChange={(event) =>
-                              setMovementForm({ ...movementForm, cashAmount: event.target.value })
-                            }
-                          />
-                        </div>
-                      </div>
+                      </>
                     )}
+                  </FormSection>
 
-                    <label className="flex items-start gap-3 rounded-xl bg-muted/60 px-3 py-3 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
+                  <FormSection footer="Actívalo si el dinero salió de la caja de hoy: se descuenta del cierre esperado.">
+                    <div className="flex min-h-12 items-center gap-3 px-4">
+                      <span className="flex-1 text-base">Sale de la caja</span>
+                      <IosSwitch
+                        label="Sale de la caja"
                         checked={movementForm.paidFromCashRegister}
-                        onChange={(event) =>
-                          setMovementForm({
-                            ...movementForm,
-                            paidFromCashRegister: event.target.checked,
-                          })
-                        }
+                        onChange={(checked) => setMovementForm({ ...movementForm, paidFromCashRegister: checked })}
                       />
-                      <span>
-                        <span className="block font-medium">Sale de caja</span>
-                        <span className="block text-xs text-muted-foreground">
-                          Descuenta esta compra del cierre esperado del día.
-                        </span>
+                    </div>
+                  </FormSection>
+                </>
+              ) : (
+                <FormSection
+                  title="Conteo"
+                  footer={
+                    formProduct && movementForm.counted !== ""
+                      ? adjustmentDelta === 0
+                        ? "Coincide con el stock registrado: no hay nada que corregir."
+                        : `Se ${adjustmentDelta > 0 ? "sumarán" : "quitarán"} ${units(adjustmentDelta)}: de ${formProduct.currentStock} pasará a ${movementForm.counted}.`
+                      : "Escribe cuántas unidades contaste en el estante."
+                  }
+                >
+                  <FormRow label="Hay realmente" htmlFor="inventoryCounted">
+                    <input
+                      id="inventoryCounted"
+                      type="number"
+                      inputMode="numeric"
+                      min="0"
+                      step="1"
+                      placeholder="0"
+                      className={cn(fieldInputClass, "tabular-nums")}
+                      value={movementForm.counted}
+                      onChange={(event) =>
+                        setMovementForm({ ...movementForm, counted: event.target.value.replace(/\D/g, "") })
+                      }
+                      required
+                    />
+                  </FormRow>
+                  {formProduct && movementForm.counted !== "" && adjustmentDelta !== 0 && (
+                    <div className="flex min-h-12 items-center justify-between gap-3 px-4">
+                      <span className="text-base">Ajuste</span>
+                      <span
+                        className={cn(
+                          "text-base font-semibold tabular-nums",
+                          adjustmentDelta > 0 ? "text-ios-green" : "text-ios-red"
+                        )}
+                      >
+                        {signed(adjustmentDelta)}
                       </span>
-                    </label>
-                  </>
+                    </div>
+                  )}
+                </FormSection>
+              )}
+
+              <FormSection title={isPurchaseForm ? "Nota" : "Motivo"}>
+                {!isPurchaseForm && (
+                  <div className="flex flex-wrap gap-2 px-4 py-2.5">
+                    {ADJUSTMENT_REASONS.map((reason) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setMovementForm({ ...movementForm, note: reason })}
+                        className={cn(
+                          "h-8 rounded-full px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          movementForm.note === reason ? "bg-primary text-primary-foreground" : "bg-foreground/6"
+                        )}
+                      >
+                        {reason}
+                      </button>
+                    ))}
+                  </div>
                 )}
-
-                <div className="space-y-2">
-                  <Label htmlFor="inventoryNote">Nota</Label>
-                  <Input
-                    id="inventoryNote"
-                    value={movementForm.note}
-                    onChange={(event) =>
-                      setMovementForm({ ...movementForm, note: event.target.value })
-                    }
-                  />
-                </div>
-
-                {formError && <p className="text-sm text-destructive">{formError}</p>}
-
-                <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                  <Button type="button" variant="outline" onClick={resetMovementForm}>
-                    Cancelar
-                  </Button>
-                  <Button type="submit" disabled={isSubmitting}>
-                    <SlidersHorizontal />
-                    {isSubmitting ? "Guardando..." : "Guardar"}
-                  </Button>
-                </div>
-              </form>
-            </SheetContent>
-          </Sheet>
-        )}
-      </PageCard>
-
-      <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
-        {isLoading ? (
-          Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-28 rounded-3xl sm:h-32" />
-          ))
-        ) : (
-          <>
-            <InventoryStatCard
-              icon={TrendingUp}
-              label="Entradas del mes"
-              tone={1}
-              value={totals.entries}
-              hint={formatCurrency(totals.purchaseExpenses)}
-            />
-            <InventoryStatCard
-              icon={TrendingDown}
-              label="Ventas del mes"
-              tone={2}
-              value={totals.sales}
-            />
-            <InventoryStatCard
-              icon={RotateCcw}
-              label="Ajustes del mes"
-              tone={3}
-              value={signedQuantity(totals.adjustments)}
-            />
-            <InventoryStatCard
-              icon={PackageCheck}
-              label="Stock actual"
-              tone={4}
-              value={totals.currentStock}
-            />
-          </>
-        )}
-      </div>
-
-      <PageCard title="Resumen mensual">
-        {isLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-14 rounded-lg" />
-            ))}
-          </div>
-        ) : inventory?.products?.length ? (
-          <>
-            <div className="grid gap-3 lg:hidden">
-              {paginatedInventoryProducts.map((product) => (
-                <InventoryProductMobileCard
-                  key={product.productId}
-                  product={product}
-                  renderStockBadge={renderStockBadge}
+                <input
+                  id="inventoryNote"
+                  aria-label={isPurchaseForm ? "Nota" : "Motivo"}
+                  className="block h-12 w-full bg-transparent px-4 text-base outline-none placeholder:text-muted-foreground/60"
+                  placeholder={isPurchaseForm ? "Opcional (proveedor, factura…)" : "Otro motivo (opcional)"}
+                  value={movementForm.note}
+                  onChange={(event) => setMovementForm({ ...movementForm, note: event.target.value })}
                 />
-              ))}
-            </div>
-            <div className="hidden overflow-x-auto rounded-xl border lg:block">
-              <table className="w-full min-w-[940px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  <th className="py-3 pl-4 pr-4 font-medium">Producto</th>
-                  <th className="py-3 pr-4 font-medium text-right">Inicial</th>
-                  <th className="py-3 pr-4 font-medium text-right">Entradas</th>
-                  <th className="py-3 pr-4 font-medium text-right">Costo entradas</th>
-                  <th className="py-3 pr-4 font-medium text-right">Ventas</th>
-                  <th className="py-3 pr-4 font-medium text-right">Ajustes</th>
-                  <th className="py-3 pr-4 font-medium text-right">Esperado</th>
-                  <th className="py-3 pr-4 font-medium text-right">Actual</th>
-                  <th className="py-3 pr-4 font-medium text-right">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginatedInventoryProducts.map((product) => (
-                  <tr key={product.productId} className="border-b border-border/70 transition-colors last:border-0 hover:bg-muted/40">
-                    <td className="py-3 pl-4 pr-4 font-medium">{product.productName}</td>
-                    <td className="py-3 pr-4 text-right">{product.openingStock}</td>
-                    <td className="py-3 pr-4 text-right">{product.entries}</td>
-                    <td className="py-3 pr-4 text-right">
-                      {formatCurrency(product.stockPurchaseExpenseAmount)}
-                    </td>
-                    <td className="py-3 pr-4 text-right">{product.sales}</td>
-                    <td className="py-3 pr-4 text-right">{signedQuantity(product.adjustments)}</td>
-                    <td className="py-3 pr-4 text-right">{product.expectedStock}</td>
-                    <td className="py-3 pr-4 text-right font-medium">{product.currentStock}</td>
-                    <td className="py-3 pr-4 text-right">{renderStockBadge(product)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              </table>
-            </div>
-            {renderInventoryPagination({
-              currentPage: summaryPage,
-              totalPages: totalSummaryPages,
-              pageItems: summaryPageItems,
-              visibleStart: visibleSummaryStart,
-              visibleEnd: visibleSummaryEnd,
-              totalItems: inventoryProducts.length,
-              onPageChange: setSummaryPage,
-            })}
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">No hay productos registrados.</p>
-        )}
-      </PageCard>
+              </FormSection>
 
-      <PageCard title="Movimientos de stock">
-        {isLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 3 }).map((_, index) => (
-              <Skeleton key={index} className="h-14 rounded-lg" />
-            ))}
-          </div>
-        ) : inventory?.movements?.length ? (
-          <>
-            <div className="grid gap-3 lg:hidden">
-              {paginatedStockMovements.map((movement) => (
-                <StockMovementMobileCard key={movement.id} movement={movement} />
-              ))}
-            </div>
-            <div className="hidden overflow-x-auto rounded-xl border lg:block">
-              <table className="w-full min-w-[820px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  <th className="py-3 pl-4 pr-4 font-medium">Fecha</th>
-                  <th className="py-3 pr-4 font-medium">Tipo</th>
-                  <th className="py-3 pr-4 font-medium">Producto</th>
-                  <th className="py-3 pr-4 font-medium">Nota</th>
-                  <th className="py-3 pr-4 font-medium text-right">Costo</th>
-                  <th className="py-3 pr-4 font-medium text-right">Cantidad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginatedStockMovements.map((movement) => (
-                  <tr key={movement.id} className="border-b border-border/70 transition-colors last:border-0 hover:bg-muted/40">
-                    <td className="py-3 pl-4 pr-4 whitespace-nowrap">
-                      {formatDate(movement.createdAt)}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <Badge variant="secondary">
-                        {STOCK_MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}
-                      </Badge>
-                    </td>
-                    <td className="py-3 pr-4">{movement.productName}</td>
-                    <td className="py-3 pr-4">{movement.note ?? "—"}</td>
-                    <td className="py-3 pr-4 text-right">
-                      {movement.expenseAmount != null
-                        ? `${formatCurrency(movement.expenseAmount)} · ${
-                            PAYMENT_METHOD_LABELS[movement.expensePaymentMethod] ??
-                            movement.expensePaymentMethod
-                          } · ${
-                            movement.expensePaidFromCashRegister ? "Sale de caja" : "Fuera de caja"
-                          }`
-                        : "—"}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-medium">
-                      {signedQuantity(movement.quantityDelta)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              </table>
-            </div>
-            {renderInventoryPagination({
-              currentPage: movementsPage,
-              totalPages: totalMovementPages,
-              pageItems: movementPageItems,
-              visibleStart: visibleMovementStart,
-              visibleEnd: visibleMovementEnd,
-              totalItems: stockMovements.length,
-              onPageChange: setMovementsPage,
-            })}
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">No hay movimientos en este mes.</p>
-        )}
-      </PageCard>
-
-      {canManageInventory && (
-        <Button
-          type="button"
-          aria-label="Movimiento de stock"
-          title="Movimiento de stock"
-          className={cn(
-            "fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 h-14 rounded-full px-4 shadow-lg transition-all duration-200 sm:px-5 md:bottom-6 md:right-6 lg:hidden",
-            isMovementFabVisible
-              ? "translate-y-0 opacity-100"
-              : "pointer-events-none translate-y-2 opacity-0"
-          )}
-          onClick={() => {
-            resetMovementForm();
-            setShowMovementForm(true);
-          }}
-        >
-          <PackagePlus className="size-5" />
-          <span className="hidden sm:inline">Movimiento de stock</span>
-        </Button>
+              <SheetSubmit
+                error={formError}
+                disabled={isSubmitting || (!isPurchaseForm && (movementForm.counted === "" || adjustmentDelta === 0))}
+              >
+                {isSubmitting ? "Guardando..." : isPurchaseForm ? "Registrar compra" : "Guardar corrección"}
+              </SheetSubmit>
+            </form>
+          </SheetContent>
+        </Sheet>
       )}
     </div>
   );

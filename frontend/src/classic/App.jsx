@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { normalizeSearch } from "@/lib/search";
 import AppHeader from "@/classic/components/AppHeader";
 import AppSidebar from "@/classic/components/AppSidebar";
 import { SidebarInset, SidebarProvider } from "@/classic/components/ui/sidebar";
@@ -60,7 +61,7 @@ const MIN_SEARCH_LENGTH = 3;
 function matchesSearch(values, normalizedSearch) {
   return values
     .filter((value) => value !== null && value !== undefined)
-    .some((value) => String(value).toLocaleLowerCase("es").includes(normalizedSearch));
+    .some((value) => normalizeSearch(value).includes(normalizedSearch));
 }
 
 function AppContent() {
@@ -86,7 +87,7 @@ function AppContent() {
   const isAccessUser = user?.role === "ACCESS";
 
   useEffect(() => {
-    const normalizedSearch = activeSearchQuery.trim().toLocaleLowerCase("es");
+    const normalizedSearch = normalizeSearch(activeSearchQuery.trim());
 
     if (!normalizedSearch || !isAuthenticated || isAccessUser) {
       return undefined;

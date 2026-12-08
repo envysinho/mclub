@@ -1,19 +1,18 @@
-import { useRef } from "react";
-import { CalendarDays, CheckIcon, Search, X } from "@/next/components/icons";
+import { CheckIcon, Search, X } from "@/next/components/icons";
 import { cn } from "@/lib/utils";
 
 /** Titled block inside the sale sheet. */
 export function SaleSection({ step, title, hint, children, className }) {
   return (
-    <section className={cn("space-y-3", className)}>
-      <div className="flex items-baseline gap-2">
+    <section className={cn("space-y-2", className)}>
+      <div className="flex items-center gap-2 px-4">
         {step && (
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[11px] font-semibold text-background">
+          <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-muted-foreground/80 text-[10px] font-semibold text-background">
             {step}
           </span>
         )}
-        <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
-        {hint && <span className="ml-auto text-xs text-muted-foreground">{hint}</span>}
+        <h3 className="text-[13px] font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
+        {hint && <span className="ml-auto text-[13px] text-muted-foreground">{hint}</span>}
       </div>
       {children}
     </section>
@@ -26,7 +25,7 @@ export function Segmented({ value, onChange, options, ariaLabel, size = "md" }) 
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="grid gap-1 rounded-2xl bg-muted p-1"
+      className="grid gap-0.5 rounded-xl bg-foreground/6 p-0.5"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map(({ value: optionValue, label, icon: Icon }) => {
@@ -39,10 +38,10 @@ export function Segmented({ value, onChange, options, ariaLabel, size = "md" }) 
             aria-checked={isActive}
             onClick={() => onChange(optionValue)}
             className={cn(
-              "inline-flex items-center justify-center gap-2 rounded-xl px-3 font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              size === "lg" ? "h-12 text-[15px]" : "h-10 text-sm",
+              "inline-flex items-center justify-center gap-2 rounded-[10px] px-3 font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              size === "lg" ? "h-11 text-[15px]" : "h-9 text-sm",
               isActive
-                ? "bg-card text-foreground shadow-sm"
+                ? "bg-card text-foreground shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-foreground/20"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -55,7 +54,10 @@ export function Segmented({ value, onChange, options, ariaLabel, size = "md" }) 
   );
 }
 
-/** Selectable card (radio-like). */
+/** Container for ChoiceCard rows: one white rounded group with hairline dividers. */
+export const choiceGroupClass = "divide-y divide-border/60 overflow-hidden rounded-2xl bg-card shadow-soft";
+
+/** Selectable row (radio-like) of an iOS grouped list: ✓ on the right when chosen. */
 export function ChoiceCard({ selected, disabled, onSelect, title, subtitle, aside, leading, className }) {
   return (
     <button
@@ -65,29 +67,23 @@ export function ChoiceCard({ selected, disabled, onSelect, title, subtitle, asid
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        "group relative flex w-full items-center gap-3 rounded-2xl border bg-card p-3.5 text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        selected
-          ? "border-primary bg-primary/[0.06] ring-1 ring-primary"
-          : "border-border hover:border-foreground/20 hover:bg-muted/40",
-        disabled && "cursor-not-allowed opacity-50 hover:border-border hover:bg-card",
+        "relative flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors outline-none hover:bg-foreground/3 focus-visible:bg-foreground/5",
+        selected && "bg-primary/6",
+        disabled && "cursor-not-allowed opacity-45 hover:bg-transparent",
         className
       )}
     >
       {leading}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{title}</p>
-        {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+        <p className={cn("truncate text-base", selected && "font-medium")}>{title}</p>
+        {subtitle && <p className="truncate text-[13px] text-muted-foreground">{subtitle}</p>}
       </div>
-      {aside && <div className="shrink-0 text-sm font-semibold tabular-nums">{aside}</div>}
-      <span
-        className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-          selected ? "border-primary bg-primary text-primary-foreground" : "border-border"
-        )}
+      {aside && <div className="shrink-0 text-base tabular-nums text-muted-foreground">{aside}</div>}
+      <CheckIcon
+        className={cn("size-5 shrink-0 text-primary transition-opacity", selected ? "opacity-100" : "opacity-0")}
+        weight="bold"
         aria-hidden="true"
-      >
-        {selected && <CheckIcon className="size-3" weight="bold" />}
-      </span>
+      />
     </button>
   );
 }
@@ -102,16 +98,16 @@ export function SearchField({ value, onChange, placeholder, id }) {
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="h-11 w-full rounded-2xl border border-input bg-card pr-10 pl-10 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className="h-10 w-full rounded-xl bg-foreground/6 pr-10 pl-10 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button
           type="button"
           aria-label="Limpiar búsqueda"
           onClick={() => onChange("")}
-          className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full bg-muted-foreground/40 text-background"
         >
-          <X className="size-3.5" />
+          <X className="size-3" weight="bold" />
         </button>
       )}
     </div>
@@ -123,10 +119,10 @@ export function QuantityStepper({ value, onChange, min = 1, max }) {
   const canDecrement = numeric > min;
   const canIncrement = max === undefined || numeric < max;
   const buttonClass =
-    "flex size-11 items-center justify-center rounded-xl text-lg font-medium transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40";
+    "flex h-9 w-11 items-center justify-center text-xl font-medium text-primary transition-colors active:bg-foreground/10 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-50";
 
   return (
-    <div className="inline-flex items-center rounded-2xl border border-input bg-card p-0.5">
+    <div className="inline-flex items-center overflow-hidden rounded-[10px] bg-foreground/6">
       <button
         type="button"
         aria-label="Disminuir cantidad"
@@ -142,7 +138,7 @@ export function QuantityStepper({ value, onChange, min = 1, max }) {
         aria-label="Cantidad"
         value={value}
         onChange={(event) => onChange(event.target.value.replace(/\D/g, "").replace(/^0+/, ""))}
-        className="h-11 w-12 bg-transparent text-center text-base font-semibold tabular-nums outline-none"
+        className="h-9 w-12 border-x border-foreground/10 bg-transparent text-center text-base font-semibold tabular-nums outline-none"
       />
       <button
         type="button"
@@ -153,63 +149,6 @@ export function QuantityStepper({ value, onChange, min = 1, max }) {
       >
         +
       </button>
-    </div>
-  );
-}
-
-function formatDisplayDate(value) {
-  if (!value) return "";
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
-}
-
-export function DateField({ id, label, value, onChange }) {
-  const inputRef = useRef(null);
-
-  const openPicker = () => {
-    const input = inputRef.current;
-    if (!input) return;
-    try {
-      if (typeof input.showPicker === "function") {
-        input.showPicker();
-        return;
-      }
-    } catch {
-      // fall through to focus
-    }
-    input.focus();
-    input.click();
-  };
-
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
-        {label}
-      </label>
-      <div className="relative">
-        <button
-          type="button"
-          onClick={openPicker}
-          className="flex h-11 w-full items-center gap-2.5 rounded-2xl border border-input bg-card px-3.5 text-left text-base transition-colors hover:bg-muted/40 md:text-sm"
-        >
-          <CalendarDays className="size-4 text-muted-foreground" />
-          {value ? (
-            <span className="tabular-nums">{formatDisplayDate(value)}</span>
-          ) : (
-            <span className="text-muted-foreground">dd/mm/aaaa</span>
-          )}
-        </button>
-        <input
-          ref={inputRef}
-          id={id}
-          type="date"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-          tabIndex={-1}
-          aria-label={label}
-        />
-      </div>
     </div>
   );
 }

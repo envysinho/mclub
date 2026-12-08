@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { normalizeSearch } from "@/lib/search";
 import {
   CalendarDays,
   CheckCircle2,
@@ -396,7 +397,7 @@ function Clients({ module = "clients", searchQuery = "" }) {
   }, [isMobile, module]);
 
   const sortedClients = useMemo(() => {
-    const normalizedSearch = searchQuery.trim().toLocaleLowerCase("es");
+    const normalizedSearch = normalizeSearch(searchQuery.trim());
     const filteredClients = normalizedSearch
       ? clients.filter((client) =>
           [
@@ -408,7 +409,7 @@ function Clients({ module = "clients", searchQuery = "" }) {
             client.activeMembership?.planName,
           ]
             .filter(Boolean)
-            .some((value) => String(value).toLocaleLowerCase("es").includes(normalizedSearch))
+            .some((value) => normalizeSearch(value).includes(normalizedSearch))
         )
       : clients;
 

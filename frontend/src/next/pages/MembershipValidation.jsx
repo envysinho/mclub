@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { CalendarCheck, Camera, CheckCircle2, ScanLine, ShieldX, Sparkles } from "@/next/components/icons";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
+import { CheckCircle2, Hourglass, Loader2, ScanLine, ShieldX } from "@/next/components/icons";
+import { FormSection, SheetIntro } from "@/next/components/ios-form";
 import { Button } from "@/next/components/ui/button";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
+import { Sheet, SheetContent } from "@/next/components/ui/sheet";
 import { useAuth } from "@/contexts/AuthContext";
 import { validateMembershipToken } from "@/lib/api";
 import { formatDate } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 
 function extractToken(value) {
   if (!value) {
@@ -33,17 +32,61 @@ function formatAttendanceTime(dateString) {
   }).format(new Date(dateString));
 }
 
-function isPendingMembership(result) {
-  return result?.status === "PENDING";
+/** Valid → green, scheduled (PENDING) → orange, anything else → red. */
+function resultStyle(result) {
+  if (result.status === "PENDING") {
+    return {
+      icon: Hourglass,
+      tint: "bg-ios-orange/14 text-ios-orange",
+      title: "Membresía pendiente",
+      note: "Existe y quedará habilitada desde la fecha de inicio.",
+    };
+  }
+  if (result.valid) {
+    return {
+      icon: CheckCircle2,
+      tint: "bg-ios-green/14 text-ios-green",
+      title: "Acceso permitido",
+      note: "Membresía habilitada. La asistencia de hoy quedó confirmada.",
+    };
+  }
+  return {
+    icon: ShieldX,
+    tint: "bg-ios-red/12 text-ios-red",
+    title: "Acceso denegado",
+    note: "La membresía existe, pero no está habilitada para el acceso.",
+  };
 }
 
+function InfoRow({ label, children }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+      <span className="shrink-0 text-base">{label}</span>
+      <span className="min-w-0 text-right text-base text-muted-foreground">{children}</span>
+    </div>
+  );
+}
+
+// Corner brackets of the viewfinder, drawn over the camera.
+const VIEWFINDER_CORNERS = [
+  "top-0 left-0 border-t-4 border-l-4 rounded-tl-3xl",
+  "top-0 right-0 border-t-4 border-r-4 rounded-tr-3xl",
+  "bottom-0 left-0 border-b-4 border-l-4 rounded-bl-3xl",
+  "bottom-0 right-0 border-b-4 border-r-4 rounded-br-3xl",
+];
+
+/**
+ * Acceso: a full-screen iOS-style scanner that fits one view without scrolling.
+ * The camera fills the space, manual entry sits in one row below, and the result
+ * opens as a glass card.
+ */
 function MembershipValidation() {
   const { logout } = useAuth();
   const videoRef = useRef(null);
   const readerRef = useRef(null);
   const [token, setToken] = useState("");
   const [scanError, setScanError] = useState(null);
-  const [scanMessage, setScanMessage] = useState("Activa la cámara para leer un QR de membresía.");
+  const [scanMessage, setScanMessage] = useState("Toca para escanear el QR de la membresía");
   const [result, setResult] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
@@ -69,9 +112,9 @@ function MembershipValidation() {
     setScanError(null);
     try {
       const response = await validateMembershipToken({ token: nextToken }, handleUnauthorized);
-      setToken(nextToken);
+      setToken("");
       setResult(response);
-      setScanMessage(response.valid ? "Token verificado y asistencia confirmada." : response.message);
+      setScanMessage("Toca para escanear otro QR");
     } catch (err) {
       setResult(null);
       setScanError(err instanceof Error ? err.message : "Error al validar el token");
@@ -100,7 +143,7 @@ function MembershipValidation() {
         }
 
         if (error && String(error).toLowerCase().includes("notfound")) {
-          setScanMessage("Apunta la cámara hacia el QR de la membresía.");
+          setScanMessage("Apunta la cámara hacia el QR");
         }
       });
     } catch (error) {
@@ -111,139 +154,141 @@ function MembershipValidation() {
 
   useEffect(() => () => stopCamera(), []);
 
-  const statusBadge = useMemo(() => {
-    if (!result) {
-      return null;
-    }
-
-    if (isPendingMembership(result)) {
-      return (
-        <Badge className="w-fit bg-amber-500/15 text-amber-700 hover:bg-amber-500/15">
-          Pendiente
-        </Badge>
-      );
-    }
-
-    return result.valid ? (
-      <Badge className="w-fit bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/15">
-        Válido
-      </Badge>
-    ) : (
-      <Badge variant="destructive" className="w-fit">
-        Inválido
-      </Badge>
-    );
-  }, [result]);
+  const style = result ? resultStyle(result) : null;
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-      <PageCard>
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-primary/10 p-2 text-primary">
-              <Camera className="size-5" />
-            </div>
-            <div>
-              <h2 className="text-xl font-semibold">Validación por cámara</h2>
-              <p className="text-sm text-muted-foreground">
-                Escanea el QR del usuario y valida el token contra el backend.
-              </p>
-            </div>
-          </div>
+    // Height = viewport minus the header row and the bottom bar, so the page never scrolls.
+    <div className="flex h-[calc(100dvh-13rem)] min-h-[22rem] flex-col gap-3 sm:h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-7.5rem)]">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-3xl bg-black shadow-soft">
+        <video
+          ref={videoRef}
+          className={cn("absolute inset-0 size-full object-cover transition-opacity", isScanning ? "opacity-100" : "opacity-0")}
+          muted
+          playsInline
+        />
 
-          <div className="overflow-hidden rounded-2xl border bg-black">
-            <video ref={videoRef} className="h-[320px] w-full object-cover sm:h-[420px]" muted playsInline />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={startCamera} disabled={isScanning || isValidating}>
-              <ScanLine className="size-4" />
-              {isScanning ? "Escaneando..." : "Activar cámara"}
-            </Button>
-            <Button type="button" variant="outline" onClick={stopCamera} disabled={!isScanning}>
-              Detener cámara
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="manualToken">Validación manual</Label>
-            <div className="flex gap-2">
-              <Input
-                id="manualToken"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="Pega el token o un texto escaneado"
-              />
-              <Button type="button" onClick={() => validateToken(token)} disabled={isValidating}>
-                Validar
-              </Button>
-            </div>
-          </div>
-
-          {scanMessage && <p className="text-sm text-muted-foreground">{scanMessage}</p>}
-          {scanError && <p className="text-sm text-destructive">{scanError}</p>}
-        </div>
-      </PageCard>
-
-      <PageCard title="Resultado">
-        {result ? (
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-semibold">{result.clientName}</h3>
-                <p className="text-sm text-muted-foreground">Plan {result.planName}</p>
-              </div>
-              {statusBadge}
-            </div>
-
-            <div className="grid gap-3 rounded-xl border bg-muted/30 p-4 text-sm">
-              <p>
-                <span className="font-medium">Estado:</span> {result.message}
-              </p>
-              <p>
-                <span className="font-medium">Vigencia:</span> {formatDate(result.startDate)} - {formatDate(result.endDate)}
-              </p>
-              <p>
-                <span className="font-medium">Token:</span> <span className="break-all font-mono">{result.accessToken}</span>
-              </p>
-              {result.attendance && (
-                <p>
-                  <span className="font-medium">Asistencia:</span> Confirmada a las{" "}
-                  {formatAttendanceTime(result.attendance.checkedInAt)}
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 rounded-xl border border-dashed bg-background px-4 py-3 text-sm text-muted-foreground">
-              {result.valid ? <CheckCircle2 className="size-4 text-emerald-600" /> : <ShieldX className="size-4 text-destructive" />}
-              <span>
-                {result.valid
-                  ? "La membresía está habilitada para el acceso y la asistencia de hoy quedó confirmada."
-                  : isPendingMembership(result)
-                    ? "La membresía existe y quedará habilitada desde la fecha indicada."
-                  : "La membresía existe, pero no está habilitada para acceso."}
-              </span>
-            </div>
-            {result.attendance && (
-              <div className="flex items-center gap-2 rounded-xl border bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
-                <CalendarCheck className="size-4" />
-                <span>
-                  Registro de asistencia guardado
-                  {result.attendance.registeredByName
-                    ? ` por ${result.attendance.registeredByName}`
-                    : ""}
-                  .
-                </span>
-              </div>
+        {!isScanning && (
+          <button
+            type="button"
+            onClick={startCamera}
+            disabled={isValidating}
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            aria-label="Activar cámara"
+          >
+            {isValidating ? (
+              <Loader2 className="size-14 animate-spin" />
+            ) : (
+              <ScanLine className="size-16" weight="light" />
             )}
-          </div>
-        ) : (
-          <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 p-6 text-center text-muted-foreground">
-            <Sparkles className="size-8" />
-            <p>La validación aparecerá aquí después de escanear un QR o ingresar un token.</p>
-          </div>
+          </button>
         )}
-      </PageCard>
+
+        {/* Viewfinder */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 aspect-square w-[min(62%,18rem)] -translate-x-1/2 -translate-y-[58%]"
+        >
+          {VIEWFINDER_CORNERS.map((corner) => (
+            <span
+              key={corner}
+              className={cn(
+                "absolute size-10 transition-colors",
+                isScanning ? "border-white" : "border-white/25",
+                corner
+              )}
+            />
+          ))}
+        </div>
+
+        {/* Status + control over the camera */}
+        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black/60 to-transparent px-4 pt-10 pb-4">
+          <p
+            className={cn("text-center text-sm font-medium", scanError ? "text-ios-red" : "text-white/85")}
+            role={scanError ? "alert" : "status"}
+          >
+            {scanError ?? (isValidating ? "Validando..." : scanMessage)}
+          </p>
+          {isScanning && (
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="glass h-11 rounded-full px-6 text-base font-medium text-white transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring dark:text-white"
+            >
+              Detener
+            </button>
+          )}
+        </div>
+      </div>
+
+      <form
+        className="flex shrink-0 items-center gap-2 rounded-2xl bg-card p-1.5 pl-4 shadow-soft"
+        onSubmit={(event) => {
+          event.preventDefault();
+          validateToken(token);
+        }}
+      >
+        <input
+          id="manualToken"
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          placeholder="O pega el token aquí"
+          aria-label="Token de membresía"
+          autoComplete="off"
+          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70"
+        />
+        <Button type="submit" disabled={isValidating || !token.trim()} className="h-10 rounded-xl px-4 text-base">
+          Validar
+        </Button>
+      </form>
+
+      <Sheet
+        open={Boolean(result)}
+        onOpenChange={(open) => {
+          if (!open) setResult(null);
+        }}
+      >
+        <SheetContent presentation="card">
+          {result && style && (
+            <>
+              <SheetIntro icon={style.icon} tintClass={style.tint} title={style.title} description={style.note} />
+              <div className="grid gap-5 px-4 pb-6">
+                <FormSection title="Membresía">
+                  <InfoRow label="Cliente">
+                    <span className="font-medium text-foreground">{result.clientName}</span>
+                  </InfoRow>
+                  <InfoRow label="Plan">{result.planName}</InfoRow>
+                  <InfoRow label="Vigencia">
+                    <span className="tabular-nums">
+                      {formatDate(result.startDate)} – {formatDate(result.endDate)}
+                    </span>
+                  </InfoRow>
+                  {result.attendance && (
+                    <InfoRow label="Asistencia">
+                      <span className="text-ios-green">
+                        Confirmada {formatAttendanceTime(result.attendance.checkedInAt)}
+                        {result.attendance.registeredByName ? ` · ${result.attendance.registeredByName}` : ""}
+                      </span>
+                    </InfoRow>
+                  )}
+                  {!result.valid && result.message && <InfoRow label="Motivo">{result.message}</InfoRow>}
+                </FormSection>
+
+                <Button
+                  type="button"
+                  className="h-12 w-full rounded-2xl text-base"
+                  onClick={() => {
+                    setResult(null);
+                    startCamera();
+                  }}
+                >
+                  <ScanLine className="size-5" />
+                  Escanear otro
+                </Button>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

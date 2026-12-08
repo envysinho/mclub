@@ -1,24 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, KeyRound, LogIn, Pencil, Trash2, UserPlus } from "@/next/components/icons";
-import DeleteConfirmationDialog from "@/next/components/DeleteConfirmationDialog";
-import PageCard from "@/next/components/PageCard";
-import { Badge } from "@/next/components/ui/badge";
-import { Button } from "@/next/components/ui/button";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/next/components/ui/sheet";
+  CheckCircle2,
+  ChevronRight,
+  Copy,
+  KeyRound,
+  LogIn,
+  Pencil,
+  Plus,
+  ScanLine,
+  ShieldCheck,
+  ShoppingCart,
+  Trash2,
+  UserPlus,
+  Users as UsersIcon,
+} from "@/next/components/icons";
+import DeleteConfirmationDialog from "@/next/components/DeleteConfirmationDialog";
+import { copyWithToast } from "@/next/components/Toast";
+import {
+  fieldInputClass,
+  FormRow,
+  FormSection,
+  groupRowClass,
+  IosSwitch,
+  SheetIntro,
+  SheetSubmit,
+} from "@/next/components/ios-form";
+import { ChoiceCard, choiceGroupClass, getInitials } from "@/next/components/sale/SaleFormParts";
+import { Button } from "@/next/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/next/components/ui/sheet";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { createUser, deleteUser, getUserToken, impersonateUser, listUsers, updateUser } from "@/lib/api";
-import { getRoleLabel } from "@/lib/roles";
 import { cn } from "@/lib/utils";
-import { getInitials } from "@/next/components/sale/SaleFormParts";
 
 const EMPTY_USER = {
   username: "",
@@ -28,12 +41,71 @@ const EMPTY_USER = {
   enabled: true,
 };
 
+/** What each role means, in plain words. Also the order of the sections. */
+const ROLES = [
+  {
+    value: "SUDO",
+    label: "Soporte de la plataforma",
+    section: "Soporte de la plataforma",
+    icon: ShieldCheck,
+    description: "Mantiene el sistema: control total, usuarios y tokens.",
+  },
+  {
+    value: "ADMIN",
+    label: "Administrador",
+    section: "Administradores",
+    icon: CheckCircle2,
+    description: "Clientes, planes, productos, inventario y borrar movimientos.",
+  },
+  {
+    value: "USER",
+    label: "Ventas",
+    section: "Ventas",
+    icon: ShoppingCart,
+    description: "Vende, renueva y registra asistencias.",
+  },
+  {
+    value: "ACCESS",
+    label: "Kiosco de la puerta",
+    section: "Kiosco de la puerta",
+    icon: ScanLine,
+    description: "Solo ve el modo kiosco para escanear los QR.",
+  },
+];
+
+function roleInfo(role) {
+  return (
+    ROLES.find((item) => item.value === String(role ?? "").toUpperCase()) ?? {
+      value: role,
+      label: String(role ?? "").toLowerCase(),
+      section: "Otros",
+      icon: UsersIcon,
+      description: "",
+    }
+  );
+}
+
 function displayUserName(user) {
   return user?.name?.trim() || user?.username || "Usuario";
 }
 
 function isSudoRole(role) {
   return String(role ?? "").toUpperCase() === "SUDO";
+}
+
+function UserAvatar({ user, className }) {
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full font-semibold",
+        user.enabled ? "bg-primary/12 text-primary" : "bg-foreground/6 text-muted-foreground",
+        className
+      )}
+      aria-hidden="true"
+    >
+      {getInitials(displayUserName(user))}
+    </span>
+  );
 }
 
 function Users() {
@@ -45,28 +117,24 @@ function Users() {
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [userForm, setUserForm] = useState(EMPTY_USER);
-  const [userToken, setUserToken] = useState("");
-  const [isLoadingUserToken, setIsLoadingUserToken] = useState(false);
-  const [userTokenError, setUserTokenError] = useState(null);
-  const userTokenRequestId = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [impersonatingUserId, setImpersonatingUserId] = useState(null);
-  const [tokenViewerUser, setTokenViewerUser] = useState(null);
-  const [tokenViewerToken, setTokenViewerToken] = useState("");
-  const [isLoadingTokenViewer, setIsLoadingTokenViewer] = useState(false);
-  const [tokenViewerError, setTokenViewerError] = useState(null);
-  const tokenViewerRequestId = useRef(0);
+  const [detailUserId, setDetailUserId] = useState(null);
+  const [detailToken, setDetailToken] = useState("");
+  const [isLoadingToken, setIsLoadingToken] = useState(false);
+  const [tokenMessage, setTokenMessage] = useState(null);
+  const tokenRequestId = useRef(0);
+
   const canManageAllUsers = isSudoRole(currentUser?.role);
   const canViewUserTokens = isSudoRole(currentUser?.role);
   const canCreateUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canDeleteUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canEditUser = (user) => canManageAllUsers || currentUser?.id === user.id;
-  const canImpersonateUser = (user) =>
-    canManageAllUsers && currentUser?.id !== user.id && user.enabled;
+  const canImpersonateUser = (user) => canManageAllUsers && currentUser?.id !== user.id && user.enabled;
 
   const handleUnauthorized = useCallback(() => {
     logout();
@@ -88,33 +156,67 @@ function Users() {
     loadUsers();
   }, [loadUsers]);
 
+  const detailUser = users.find((user) => user.id === detailUserId) ?? null;
+
+  /* ---------- detail sheet ---------- */
+
+  const openDetail = (user) => {
+    setDetailUserId(user.id);
+    setDetailToken("");
+    setTokenMessage(null);
+
+    if (!canViewUserTokens) return;
+
+    const requestId = tokenRequestId.current + 1;
+    tokenRequestId.current = requestId;
+    setIsLoadingToken(true);
+    getUserToken(user.id, handleUnauthorized)
+      .then((response) => {
+        if (tokenRequestId.current !== requestId) return;
+        setDetailToken(response?.token ?? "");
+      })
+      .catch((err) => {
+        if (tokenRequestId.current !== requestId) return;
+        setTokenMessage({ error: true, text: err instanceof Error ? err.message : "Error al cargar token" });
+      })
+      .finally(() => {
+        if (tokenRequestId.current !== requestId) return;
+        setIsLoadingToken(false);
+      });
+  };
+
+  const closeDetail = () => {
+    tokenRequestId.current += 1;
+    setDetailUserId(null);
+    setDetailToken("");
+    setIsLoadingToken(false);
+    setTokenMessage(null);
+  };
+
+  const copyDetailToken = async () => {
+    if (!detailToken) return;
+    await copyWithToast(detailToken, "Token copiado");
+  };
+
+  /* ---------- create / edit form ---------- */
+
   const resetForm = () => {
-    userTokenRequestId.current += 1;
     setUserForm(EMPTY_USER);
-    setUserToken("");
-    setIsLoadingUserToken(false);
-    setUserTokenError(null);
     setEditingUser(null);
     setFormError(null);
     setShowForm(false);
   };
 
   const openCreateForm = () => {
-    userTokenRequestId.current += 1;
-    setUserForm({
-      ...EMPTY_USER,
-      role: "USER",
-      enabled: true,
-    });
-    setUserToken("");
-    setIsLoadingUserToken(false);
-    setUserTokenError(null);
+    closeDetail();
+    setUserForm({ ...EMPTY_USER });
     setEditingUser(null);
     setFormError(null);
     setShowForm(true);
   };
 
   const openEditForm = (user) => {
+    closeDetail();
     setUserForm({
       username: user.username,
       name: user.name?.trim() || user.username || "",
@@ -122,87 +224,9 @@ function Users() {
       role: user.role,
       enabled: user.enabled,
     });
-    setUserToken("");
-    setUserTokenError(null);
     setEditingUser(user);
     setFormError(null);
     setShowForm(true);
-
-    if (!canManageAllUsers) {
-      return;
-    }
-
-    const requestId = userTokenRequestId.current + 1;
-    userTokenRequestId.current = requestId;
-    setIsLoadingUserToken(true);
-    getUserToken(user.id, handleUnauthorized)
-      .then((response) => {
-        if (userTokenRequestId.current !== requestId) return;
-        setUserToken(response?.token ?? "");
-      })
-      .catch((err) => {
-        if (userTokenRequestId.current !== requestId) return;
-        setUserTokenError(err instanceof Error ? err.message : "Error al cargar token");
-      })
-      .finally(() => {
-        if (userTokenRequestId.current !== requestId) return;
-        setIsLoadingUserToken(false);
-      });
-  };
-
-  const copyUserToken = async () => {
-    if (!userToken) return;
-
-    try {
-      await navigator.clipboard.writeText(userToken);
-    } catch {
-      setUserTokenError("No se pudo copiar el token");
-    }
-  };
-
-  const closeTokenViewer = () => {
-    tokenViewerRequestId.current += 1;
-    setTokenViewerUser(null);
-    setTokenViewerToken("");
-    setIsLoadingTokenViewer(false);
-    setTokenViewerError(null);
-  };
-
-  const openTokenViewer = (user) => {
-    if (!canViewUserTokens) {
-      return;
-    }
-
-    const requestId = tokenViewerRequestId.current + 1;
-    tokenViewerRequestId.current = requestId;
-    setTokenViewerUser(user);
-    setTokenViewerToken("");
-    setTokenViewerError(null);
-    setIsLoadingTokenViewer(true);
-
-    getUserToken(user.id, handleUnauthorized)
-      .then((response) => {
-        if (tokenViewerRequestId.current !== requestId) return;
-        setTokenViewerToken(response?.token ?? "");
-      })
-      .catch((err) => {
-        if (tokenViewerRequestId.current !== requestId) return;
-        setTokenViewerError(err instanceof Error ? err.message : "Error al cargar token");
-      })
-      .finally(() => {
-        if (tokenViewerRequestId.current !== requestId) return;
-        setIsLoadingTokenViewer(false);
-      });
-  };
-
-  const copyTokenViewerToken = async () => {
-    if (!tokenViewerToken) return;
-
-    try {
-      await navigator.clipboard.writeText(tokenViewerToken);
-    } catch {
-      setTokenViewerError("No se pudo copiar el token");
-    }
   };
 
   const handleSubmit = async (event) => {
@@ -257,9 +281,7 @@ function Users() {
     setUpdatingUserId(user.id);
     setError(null);
     setUsers((currentUsers) =>
-      currentUsers.map((currentUser) =>
-        currentUser.id === user.id ? { ...currentUser, ...patch } : currentUser
-      )
+      currentUsers.map((item) => (item.id === user.id ? { ...item, ...patch } : item))
     );
 
     try {
@@ -298,6 +320,7 @@ function Users() {
     setImpersonatingUserId(user.id);
     try {
       const session = await impersonateUser(user.id, handleUnauthorized);
+      closeDetail();
       beginImpersonation(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al entrar como usuario");
@@ -306,375 +329,344 @@ function Users() {
     }
   };
 
-  const renderEnabledSwitch = (user) =>
-    canManageAllUsers ? (
-      <button
-        type="button"
-        role="switch"
-        aria-checked={user.enabled}
-        aria-label={`${user.enabled ? "Desactivar" : "Activar"} a ${displayUserName(user)}`}
-        disabled={updatingUserId === user.id}
-        className={cn(
-          "inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-50",
-          user.enabled
-            ? "border-emerald-500 bg-emerald-500"
-            : "border-border bg-muted"
-        )}
-        onClick={() => handleQuickUpdate(user, { enabled: !user.enabled })}
-      >
-        <span
-          className={cn(
-            "size-5 rounded-full bg-white shadow-sm transition-transform",
-            user.enabled ? "translate-x-5" : "translate-x-0"
-          )}
-        />
-      </button>
-    ) : (
-      <Badge variant={user.enabled ? "secondary" : "outline"} className="w-fit">
-        {user.enabled ? "Activo" : "Inactivo"}
-      </Badge>
-    );
+  /* ---------- list ---------- */
+
+  const sections = ROLES.map((role) => ({
+    ...role,
+    users: users.filter((user) => roleInfo(user.role).value === role.value),
+  }));
+  const others = users.filter((user) => !ROLES.some((role) => role.value === roleInfo(user.role).value));
+  if (others.length) sections.push({ ...roleInfo(null), value: "OTHER", users: others });
+  const activeCount = users.filter((user) => user.enabled).length;
+
+  const formRole = roleInfo(userForm.role);
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageCard>
-        {error && (
-          <p className="mb-4 text-sm text-destructive" role="alert">
-            {error}
-          </p>
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight">Equipo</h2>
+          {!isLoading && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {users.length} {users.length === 1 ? "usuario" : "usuarios"} · {activeCount}{" "}
+              {activeCount === 1 ? "activo" : "activos"}
+            </p>
+          )}
+        </div>
+        {canCreateUsers && (
+          <Button className="h-9 rounded-full px-4" onClick={openCreateForm}>
+            <Plus />
+            Nuevo usuario
+          </Button>
         )}
+      </div>
 
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <Button className="w-full rounded-full px-4 sm:w-auto" onClick={openCreateForm} disabled={!canCreateUsers}>
-              <UserPlus />
-              Nuevo usuario
-            </Button>
-          </div>
+      {error && (
+        <p className="px-1 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
 
-          <Sheet
-            open={showForm}
-            onOpenChange={(open) => {
-              if (!open) {
-                resetForm();
-              } else {
-                setShowForm(true);
-              }
-            }}
-          >
-            <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-              <SheetHeader className="border-b pr-12">
-                <SheetTitle>
-                  {editingUser ? `Editar ${displayUserName(editingUser)}` : "Nuevo usuario"}
-                </SheetTitle>
-                <SheetDescription>
-                  {editingUser
-                    ? "Actualiza sus datos de acceso."
-                    : "Crea una cuenta de usuario para ventas."}
-                </SheetDescription>
+      {isLoading ? (
+        <div className="space-y-3 rounded-3xl bg-card p-4 shadow-soft">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className="h-12 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : users.length ? (
+        sections
+          .filter((section) => section.users.length > 0)
+          .map((section) => {
+            const SectionIcon = section.icon;
+            return (
+              <section key={section.value} aria-label={section.section} className="space-y-1.5">
+                <h3 className="flex items-center gap-1.5 px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <SectionIcon className="size-4" />
+                  {section.section}
+                </h3>
+                <div className="rounded-3xl bg-card px-4 py-1 shadow-soft sm:px-5">
+                  <ul>
+                    {section.users.map((user) => {
+                      const isMe = currentUser?.id === user.id;
+                      return (
+                        <li key={user.id} className="group/row">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(user)}
+                            className="flex w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+                          >
+                            <UserAvatar user={user} className="size-10 text-sm" />
+                            <span className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    className={cn("truncate font-medium", !user.enabled && "text-muted-foreground")}
+                                  >
+                                    {displayUserName(user)}
+                                  </span>
+                                  {isMe && (
+                                    <span className="shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                                      Tú
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="block truncate text-sm text-muted-foreground">
+                                  @{user.username}
+                                  {!user.enabled && <span className="text-ios-red"> · Desactivado</span>}
+                                </span>
+                              </span>
+                              <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" weight="bold" />
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+                <p className="px-4 text-[13px] text-muted-foreground">{section.description}</p>
+              </section>
+            );
+          })
+      ) : (
+        <div className="flex flex-col items-center gap-2 rounded-3xl bg-card px-6 py-10 text-center shadow-soft">
+          <UsersIcon className="size-10 text-muted-foreground/50" />
+          <p className="font-medium">Todavía no hay usuarios</p>
+          <p className="text-sm text-muted-foreground">Crea uno para que tu equipo pueda entrar.</p>
+        </div>
+      )}
+
+      {/* Detail */}
+      <Sheet
+        open={Boolean(detailUser)}
+        onOpenChange={(open) => {
+          if (!open) closeDetail();
+        }}
+      >
+        <SheetContent presentation="card">
+          {detailUser && (
+            <>
+              <SheetHeader className="items-center gap-2 px-12 pt-2 text-center">
+                <UserAvatar user={detailUser} className="size-20 text-2xl" />
+                <SheetTitle className="text-xl font-semibold tracking-tight">{displayUserName(detailUser)}</SheetTitle>
+                <SheetDescription>@{detailUser.username}</SheetDescription>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[13px] font-medium",
+                    detailUser.enabled ? "bg-primary/12 text-primary" : "bg-ios-red/12 text-ios-red"
+                  )}
+                >
+                  {roleInfo(detailUser.role).label}
+                  {!detailUser.enabled && " · Desactivado"}
+                </span>
               </SheetHeader>
-              <form onSubmit={handleSubmit} className="grid gap-4 px-4 pb-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Nombre</Label>
-                  <Input
-                    id="name"
-                    value={userForm.name}
-                    onChange={(event) =>
-                      setUserForm({ ...userForm, name: event.target.value })
-                    }
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="username">Usuario</Label>
-                  <Input
-                    id="username"
-                    value={userForm.username}
-                    onChange={(event) =>
-                      setUserForm({ ...userForm, username: event.target.value })
-                    }
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password">
-                    {editingUser ? "Nueva contraseña" : "Contraseña"}
-                  </Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={userForm.password}
-                    onChange={(event) =>
-                      setUserForm({ ...userForm, password: event.target.value })
-                    }
-                    required={!editingUser}
-                    placeholder={editingUser ? "Dejar vacío para mantenerla" : undefined}
-                  />
-                </div>
-                {canManageAllUsers ? (
-                  <div className="space-y-2">
-                    <Label htmlFor="role">Rol</Label>
-                    <select
-                      id="role"
-                      className="flex h-9 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs"
-                      value={userForm.role}
-                      onChange={(event) => setUserForm({ ...userForm, role: event.target.value })}
-                    >
-                      <option value="USER">user</option>
-                      <option value="ACCESS">acceso</option>
-                      <option value="ADMIN">admin</option>
-                      <option value="SUDO">sudo</option>
-                    </select>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <Label>Rol</Label>
-                    <div className="rounded-xl bg-muted/60 px-3 py-2 text-sm">
-                      {editingUser ? getRoleLabel(editingUser.role) : "user"}
-                    </div>
+
+              <div className="grid gap-5 px-4 pb-6">
+                <p className="px-4 text-center text-sm text-muted-foreground">
+                  {roleInfo(detailUser.role).description}
+                </p>
+
+                {(canImpersonateUser(detailUser) || canEditUser(detailUser)) && (
+                  <div className="grid grid-flow-col auto-cols-fr gap-2">
+                    {canImpersonateUser(detailUser) && (
+                      <button
+                        type="button"
+                        disabled={impersonatingUserId === detailUser.id}
+                        onClick={() => handleImpersonateUser(detailUser)}
+                        className="flex flex-col items-center gap-1.5 rounded-2xl bg-card px-2 py-3 text-xs font-medium text-primary shadow-soft transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      >
+                        <LogIn className="size-6" weight="fill" />
+                        {impersonatingUserId === detailUser.id ? "Entrando..." : "Entrar como"}
+                      </button>
+                    )}
+                    {canEditUser(detailUser) && (
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(detailUser)}
+                        className="flex flex-col items-center gap-1.5 rounded-2xl bg-card px-2 py-3 text-xs font-medium text-primary shadow-soft transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Pencil className="size-6" weight="fill" />
+                        Editar
+                      </button>
+                    )}
                   </div>
                 )}
-                {canManageAllUsers && (
-                  <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-card px-4 py-3">
-                    <div>
-                      <Label htmlFor="userEnabled">Estado</Label>
-                      <p className="text-sm text-muted-foreground">
-                        {userForm.enabled ? "Activo" : "Inactivo"}
-                      </p>
-                    </div>
+
+                {(canManageAllUsers || canViewUserTokens) && (
+                  <FormSection
+                    footer={
+                      tokenMessage ? (
+                        <span className={tokenMessage.error ? "text-destructive" : "text-ios-green"}>
+                          {tokenMessage.text}
+                        </span>
+                      ) : canManageAllUsers ? (
+                        "Un usuario desactivado no puede entrar al sistema."
+                      ) : null
+                    }
+                  >
+                    {canManageAllUsers && (
+                      <div className="flex min-h-12 items-center gap-3 px-4 text-base">
+                        <CheckCircle2 className="size-5 text-muted-foreground" />
+                        <span className="flex-1">Puede entrar</span>
+                        <IosSwitch
+                          checked={detailUser.enabled}
+                          disabled={updatingUserId === detailUser.id || currentUser?.id === detailUser.id}
+                          label={`${detailUser.enabled ? "Desactivar" : "Activar"} a ${displayUserName(detailUser)}`}
+                          onChange={(enabled) => handleQuickUpdate(detailUser, { enabled })}
+                        />
+                      </div>
+                    )}
+                    {canViewUserTokens && (
+                      <button
+                        type="button"
+                        className={groupRowClass}
+                        disabled={!detailToken || isLoadingToken}
+                        onClick={copyDetailToken}
+                      >
+                        <KeyRound className="size-5 text-muted-foreground" />
+                        <span className="flex-1">
+                          {isLoadingToken ? "Cargando token..." : detailToken ? "Copiar token de acceso" : "Sin token"}
+                        </span>
+                        <Copy className="size-4 text-muted-foreground/70" />
+                      </button>
+                    )}
+                  </FormSection>
+                )}
+
+                {canDeleteUsers && currentUser?.id !== detailUser.id && (
+                  <div className="overflow-hidden rounded-2xl bg-card shadow-soft">
                     <button
-                      id="userEnabled"
                       type="button"
-                      role="switch"
-                      aria-checked={userForm.enabled}
-                      className={cn(
-                        "inline-flex h-7 w-12 items-center rounded-full border p-0.5 transition-colors",
-                        userForm.enabled
-                          ? "border-emerald-500 bg-emerald-500"
-                          : "border-border bg-muted"
-                      )}
-                      onClick={() => setUserForm({ ...userForm, enabled: !userForm.enabled })}
+                      className={cn(groupRowClass, "justify-center text-destructive")}
+                      onClick={() => {
+                        setDeleteTarget(detailUser);
+                        setDeleteError(null);
+                        closeDetail();
+                      }}
                     >
-                      <span
-                        className={cn(
-                          "size-5 rounded-full bg-white shadow-sm transition-transform",
-                          userForm.enabled ? "translate-x-5" : "translate-x-0"
-                        )}
-                      />
+                      <Trash2 className="size-5" />
+                      Eliminar usuario
                     </button>
                   </div>
                 )}
-                {editingUser && canManageAllUsers && (
-                  <div className="space-y-2">
-                    <Label htmlFor="userToken">Token</Label>
-                    <div className="flex gap-2">
-                      <Input
-                        id="userToken"
-                        value={
-                          isLoadingUserToken
-                            ? "Cargando token..."
-                            : userToken || "Token no disponible"
-                        }
-                        readOnly
-                        className="font-mono text-xs"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        onClick={copyUserToken}
-                        disabled={!userToken || isLoadingUserToken}
-                        aria-label="Copiar token"
-                        title="Copiar token"
-                      >
-                        <Copy className="size-4" />
-                      </Button>
-                    </div>
-                    {userTokenError && (
-                      <p className="text-sm text-destructive">{userTokenError}</p>
-                    )}
-                  </div>
-                )}
-                {formError && <p className="text-sm text-destructive">{formError}</p>}
-                <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                  <Button type="button" variant="outline" onClick={resetForm}>
-                    Cancelar
-                  </Button>
-                  <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando..." : "Guardar"}
-                  </Button>
-                </div>
-              </form>
-            </SheetContent>
-          </Sheet>
-
-          <Sheet
-            open={Boolean(tokenViewerUser)}
-            onOpenChange={(open) => {
-              if (!open) {
-                closeTokenViewer();
-              }
-            }}
-          >
-            <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-              <SheetHeader className="border-b pr-12">
-                <SheetTitle>Token de {displayUserName(tokenViewerUser)}</SheetTitle>
-                <SheetDescription>
-                  Token de acceso disponible solo para usuarios con rol sudo.
-                </SheetDescription>
-              </SheetHeader>
-              <div className="grid gap-4 px-4 pb-4">
-                <div className="space-y-2">
-                  <Label htmlFor="tokenViewerToken">Token</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="tokenViewerToken"
-                      value={
-                        isLoadingTokenViewer
-                          ? "Cargando token..."
-                          : tokenViewerToken || "Token no disponible"
-                      }
-                      readOnly
-                      className="font-mono text-xs"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={copyTokenViewerToken}
-                      disabled={!tokenViewerToken || isLoadingTokenViewer}
-                      aria-label="Copiar token"
-                      title="Copiar token"
-                    >
-                      <Copy className="size-4" />
-                    </Button>
-                  </div>
-                  {tokenViewerError && (
-                    <p className="text-sm text-destructive">{tokenViewerError}</p>
-                  )}
-                </div>
               </div>
-            </SheetContent>
-          </Sheet>
-
-          {isLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 3 }).map((_, index) => (
-                <Skeleton key={index} className="h-14 w-full rounded-2xl" />
-              ))}
-            </div>
-          ) : users.length ? (
-            <div className="-mt-1">
-              {users.map((user) => (
-                <div
-                  key={user.id}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-b border-border/70 py-4 last:border-b-0 md:grid-cols-[minmax(12rem,1fr)_6rem_7.5rem_minmax(0,25rem)] md:gap-4 md:py-3.5"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={cn(
-                        "flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                        user.enabled ? "bg-tone-2 text-tone-2-foreground" : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {getInitials(displayUserName(user))}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="truncate font-medium">{displayUserName(user)}</h3>
-                      <p className="truncate text-sm text-muted-foreground">
-                        @{user.username}
-                        <span className="md:hidden"> · {getRoleLabel(user.role)}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="secondary" className="hidden w-fit md:inline-flex">
-                    {getRoleLabel(user.role)}
-                  </Badge>
-                  <div className="flex items-center gap-2">
-                    {renderEnabledSwitch(user)}
-                    {canManageAllUsers && (
-                      <span className="hidden text-sm text-muted-foreground md:inline">
-                        {user.enabled ? "Activo" : "Inactivo"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="col-span-2 flex flex-wrap gap-2 md:col-span-1 md:justify-end">
-                    {canViewUserTokens && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => openTokenViewer(user)}
-                      >
-                        <KeyRound className="size-4" />
-                        Token
-                      </Button>
-                    )}
-                    {canImpersonateUser(user) && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => handleImpersonateUser(user)}
-                        disabled={impersonatingUserId === user.id}
-                      >
-                        <LogIn className="size-4" />
-                        {impersonatingUserId === user.id ? (
-                          "Entrando..."
-                        ) : (
-                          <>
-                            Entrar<span className="hidden md:inline"> como</span>
-                          </>
-                        )}
-                      </Button>
-                    )}
-                    {canEditUser(user) && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => openEditForm(user)}
-                      >
-                        <Pencil className="size-4" />
-                        Editar
-                      </Button>
-                    )}
-                    {canDeleteUsers && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive max-md:ml-auto max-md:w-8 max-md:px-0"
-                        aria-label={`Eliminar ${displayUserName(user)}`}
-                        title="Eliminar usuario"
-                        onClick={() => {
-                          setDeleteTarget(user);
-                          setDeleteError(null);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                        <span className="hidden md:inline">Eliminar</span>
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No hay usuarios registrados.</p>
+            </>
           )}
-        </div>
-      </PageCard>
+        </SheetContent>
+      </Sheet>
+
+      {/* Create / edit */}
+      <Sheet
+        open={showForm}
+        onOpenChange={(open) => {
+          if (!open) resetForm();
+        }}
+      >
+        <SheetContent presentation="card">
+          <SheetIntro
+            icon={editingUser ? undefined : UserPlus}
+            initials={editingUser ? getInitials(displayUserName(editingUser)) : undefined}
+            tintClass="bg-primary/12 text-primary"
+            title={editingUser ? displayUserName(editingUser) : "Nuevo usuario"}
+            description={
+              editingUser
+                ? "Cambia sus datos o su contraseña."
+                : "Crea una cuenta para que alguien de tu equipo pueda entrar."
+            }
+          />
+          <form onSubmit={handleSubmit} className="grid gap-5 px-4 pb-6">
+            <FormSection title="Datos" footer="Con el usuario y la contraseña se inicia sesión.">
+              <FormRow label="Nombre" htmlFor="userName">
+                <input
+                  id="userName"
+                  className={fieldInputClass}
+                  value={userForm.name}
+                  onChange={(event) => setUserForm({ ...userForm, name: event.target.value })}
+                  placeholder="Nombre y apellido"
+                  autoComplete="off"
+                  required
+                />
+              </FormRow>
+              <FormRow label="Usuario" htmlFor="userUsername">
+                <input
+                  id="userUsername"
+                  className={fieldInputClass}
+                  value={userForm.username}
+                  onChange={(event) => setUserForm({ ...userForm, username: event.target.value })}
+                  placeholder="ej. maria"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </FormRow>
+              <FormRow label={editingUser ? "Nueva contraseña" : "Contraseña"} htmlFor="userPassword">
+                <input
+                  id="userPassword"
+                  type="password"
+                  className={fieldInputClass}
+                  value={userForm.password}
+                  onChange={(event) => setUserForm({ ...userForm, password: event.target.value })}
+                  placeholder={editingUser ? "Sin cambios" : "Requerida"}
+                  autoComplete="new-password"
+                  required={!editingUser}
+                />
+              </FormRow>
+            </FormSection>
+
+            {canManageAllUsers ? (
+              <section className="space-y-1.5">
+                <h3 className="px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
+                  ¿Qué puede hacer?
+                </h3>
+                <div role="radiogroup" aria-label="Rol" className={choiceGroupClass}>
+                  {ROLES.map((role) => {
+                    const RoleIcon = role.icon;
+                    return (
+                      <ChoiceCard
+                        key={role.value}
+                        selected={userForm.role === role.value}
+                        onSelect={() => setUserForm({ ...userForm, role: role.value })}
+                        title={role.label}
+                        subtitle={role.description}
+                        leading={<RoleIcon className="size-5 shrink-0 text-muted-foreground" />}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              <FormSection title="¿Qué puede hacer?" footer={formRole.description}>
+                <div className="flex min-h-12 items-center justify-between gap-3 px-4 text-base">
+                  <span>Rol</span>
+                  <span className="text-muted-foreground">{editingUser ? formRole.label : roleInfo("USER").label}</span>
+                </div>
+              </FormSection>
+            )}
+
+            {canManageAllUsers && (
+              <FormSection footer="Si lo apagas, no podrá iniciar sesión hasta que lo vuelvas a activar.">
+                <div className="flex min-h-12 items-center gap-3 px-4 text-base">
+                  <span className="flex-1">Puede entrar</span>
+                  <IosSwitch
+                    checked={userForm.enabled}
+                    label="Puede entrar"
+                    onChange={(enabled) => setUserForm({ ...userForm, enabled })}
+                  />
+                </div>
+              </FormSection>
+            )}
+
+            <SheetSubmit error={formError} disabled={isSubmitting}>
+              {isSubmitting ? "Guardando..." : editingUser ? "Guardar cambios" : "Crear usuario"}
+            </SheetSubmit>
+          </form>
+        </SheetContent>
+      </Sheet>
 
       <DeleteConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Eliminar usuario"
-        description={`Esta acción eliminará a ${
-          deleteTarget ? displayUserName(deleteTarget) : "este usuario"
-        }.`}
+        description={`${deleteTarget ? displayUserName(deleteTarget) : "Este usuario"} ya no podrá entrar al sistema.`}
         error={deleteError}
         isSubmitting={isDeleting}
         onCancel={() => {

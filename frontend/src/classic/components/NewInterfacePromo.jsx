@@ -2,29 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Wrench, X } from "lucide-react";
 import { Button } from "@/classic/components/ui/button";
 
-const NOTICE_KEY = "maintenance-notice-seen-2026-12-08";
-
-function hasSeenNotice() {
-  try {
-    return sessionStorage.getItem(NOTICE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Maintenance notice shown once per session when entering the app. */
+/** Notice about ongoing updates, shown every time the app is entered (no persistence on purpose). */
 function NewInterfacePromo() {
-  const [open, setOpen] = useState(() => !hasSeenNotice());
+  const [open, setOpen] = useState(true);
   const dialogRef = useRef(null);
 
-  const dismiss = () => {
-    try {
-      sessionStorage.setItem(NOTICE_KEY, "1");
-    } catch {
-      /* ignore */
-    }
-    setOpen(false);
-  };
+  const dismiss = () => setOpen(false);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -65,14 +48,16 @@ function NewInterfacePromo() {
         <div className="flex items-center gap-2">
           <Wrench className="size-5 text-primary" />
           <h2 id="maintenance-notice-title" className="text-lg font-semibold">
-            Mantenimiento programado
+            Estamos mejorando el sistema
           </h2>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
-          La página va a cambiar. Estará en mantenimiento por actualizaciones desde la{" "}
-          <strong className="text-foreground">1:00 a. m.</strong> hasta las{" "}
-          <strong className="text-foreground">5:00 a. m.</strong> (hora de Perú) de mañana.
-          Durante ese tiempo puede que no esté disponible. ¡Gracias por tu paciencia!
+          Hoy estamos haciendo cambios y mejoras en el sistema. Mientras trabajamos, puede que notes{" "}
+          <strong className="text-foreground">lentitud, cortes breves de conexión o que algo tarde en cargar</strong>.
+          Si te pasa, recarga la página e inténtalo de nuevo en unos minutos.
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Gracias por tu paciencia. Si el problema continúa, avísanos.
         </p>
 
         <div className="mt-5 flex justify-end">

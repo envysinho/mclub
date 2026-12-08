@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Banknote, Calculator, CalendarDays, Save, Smartphone, TrendingUp } from "@/next/components/icons";
-import PageCard from "@/next/components/PageCard";
+import { useCallback, useEffect, useState } from "react";
+import { Banknote, Calculator, Save, Scale, Smartphone, TrendingUp, Wallet } from "@/next/components/icons";
+import DayNavigator, { todayInLima } from "@/next/components/DayNavigator";
 import { Button } from "@/next/components/ui/button";
-import { Input } from "@/next/components/ui/input";
-import { Label } from "@/next/components/ui/label";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCashRegister, saveCashRegister } from "@/lib/api";
 import { formatCurrency } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import StatTile from "@/next/components/StatTile";
 
 const EMPTY_FORM = {
   openingCashAmount: "0",
@@ -18,19 +15,6 @@ const EMPTY_FORM = {
   closingYapeAmount: "",
   note: "",
 };
-
-function formatDateInput(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatDisplayDate(dateValue) {
-  if (!dateValue) return "";
-  const [year, month, day] = dateValue.split("-");
-  return `${day}/${month}/${year}`;
-}
 
 function toInputValue(value, fallback = "") {
   if (value === null || value === undefined) {
@@ -79,22 +63,92 @@ function buildEmptyCashRegister(date) {
   };
 }
 
-function CashStat({ tone = "default", level, ...props }) {
-  const status = tone === "positive" || tone === "negative" ? tone : undefined;
-  return <StatTile status={status} tone={level} {...props} />;
+const SUMMARY_CARDS = [
+  { key: "opening", label: "Inicio", icon: Wallet, cash: "openingCashAmount", yape: "openingYapeAmount" },
+  { key: "income", label: "Ingresos", icon: TrendingUp, cash: "cashIncome", yape: "yapeIncome" },
+  { key: "expected", label: "Cierre esperado", icon: Calculator, cash: "expectedClosingCashAmount", yape: "expectedClosingYapeAmount" },
+  { key: "difference", label: "Diferencia", icon: Scale, cash: "cashDifference", yape: "yapeDifference" },
+];
+
+function amount(value) {
+  return Number(value ?? 0);
 }
 
-function differenceTone(value) {
-  const numberValue = Number(value ?? 0);
-  if (numberValue > 0) return "positive";
-  if (numberValue < 0) return "negative";
-  return "default";
+/** Green when there is more money than expected, red when there is less. */
+function differenceClass(value) {
+  if (value > 0) return "text-ios-green";
+  if (value < 0) return "text-ios-red";
+  return "";
 }
+
+function SectionTitle({ children }) {
+  return <h3 className="px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">{children}</h3>;
+}
+
+function SummaryCard({ label, icon: Icon, cash, yape, isDifference }) {
+  const total = cash + yape;
+
+  return (
+    <div className="flex min-w-0 flex-col rounded-2xl bg-card p-3.5 shadow-soft sm:rounded-3xl sm:p-5">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+        <Icon className="size-4" />
+        {label}
+      </p>
+      <p
+        className={cn(
+          "mt-1 truncate text-lg font-bold tracking-tight tabular-nums sm:text-2xl",
+          isDifference && differenceClass(total)
+        )}
+      >
+        {formatCurrency(total)}
+      </p>
+      <dl className="mt-2.5 space-y-1 border-t border-border/60 pt-2.5 text-[13px] sm:mt-3 sm:pt-3 sm:text-sm">
+        {[
+          ["Efectivo", Banknote, cash],
+          ["Yape", Smartphone, yape],
+        ].map(([name, RowIcon, value]) => (
+          <div key={name} className="flex items-center justify-between gap-2">
+            <dt className="flex items-center gap-1.5 text-muted-foreground">
+              <RowIcon className="size-3.5" />
+              {name}
+            </dt>
+            <dd className={cn("tabular-nums", isDifference && differenceClass(value))}>{formatCurrency(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** Settings-style row: label on the left, amount typed on the right. */
+function AmountRow({ id, label, icon: Icon, value, placeholder, onChange }) {
+  return (
+    <label htmlFor={id} className="flex min-h-13 cursor-text items-center gap-3 px-4">
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-base">{label}</span>
+      <span className="flex items-center gap-1 text-base text-muted-foreground">
+        S/
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.01"
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          className="w-24 bg-transparent text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-base text-foreground tabular-nums outline-none placeholder:text-muted-foreground/60 sm:w-32"
+        />
+      </span>
+    </label>
+  );
+}
+
+const groupClass = "divide-y divide-border/60 overflow-hidden rounded-3xl bg-card shadow-soft";
 
 function CashRegister() {
   const { logout } = useAuth();
-  const cashDateRef = useRef(null);
-  const [date, setDate] = useState(() => formatDateInput());
+  const [date, setDate] = useState(todayInLima);
   const [cashRegister, setCashRegister] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isLoading, setIsLoading] = useState(true);
@@ -105,25 +159,6 @@ function CashRegister() {
   const handleUnauthorized = useCallback(() => {
     logout();
   }, [logout]);
-
-  const openDatePicker = () => {
-    const el = cashDateRef.current;
-
-    if (!el) return;
-
-    if (typeof el.showPicker === "function") {
-      try {
-        el.showPicker();
-        return;
-      } catch (e) {
-        // ignore and fallback to focus
-      }
-    }
-
-    if (typeof el.focus === "function") {
-      el.focus();
-    }
-  };
 
   const loadCashRegister = useCallback(async () => {
     setError(null);
@@ -191,207 +226,126 @@ function CashRegister() {
     }
   };
 
-  const totalOpening =
-    Number(cashRegister?.openingCashAmount ?? 0) + Number(cashRegister?.openingYapeAmount ?? 0);
-  const totalIncome =
-    Number(cashRegister?.cashIncome ?? 0) + Number(cashRegister?.yapeIncome ?? 0);
-  const totalExpected =
-    Number(cashRegister?.expectedClosingCashAmount ?? 0) +
-    Number(cashRegister?.expectedClosingYapeAmount ?? 0);
-  const totalDifference =
-    Number(cashRegister?.cashDifference ?? 0) + Number(cashRegister?.yapeDifference ?? 0);
+  const setField = (field) => (value) => setForm((current) => ({ ...current, [field]: value }));
+  const isClosed = Boolean(cashRegister?.closed);
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageCard>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:w-56">
-            <div
-              className="flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-full border border-input bg-card px-4 py-1 text-base shadow-xs transition-colors hover:bg-muted/40 md:text-sm"
-              onClick={openDatePicker}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  openDatePicker();
-                }
-              }}
-              role="button"
-              tabIndex={0}
-              aria-label="Seleccionar día de caja"
-            >
-              <CalendarDays className="size-4 text-muted-foreground" />
-              {date ? (
-                <span className="tabular-nums">{formatDisplayDate(date)}</span>
-              ) : (
-                <span className="text-muted-foreground">dd/mm/aaaa</span>
-              )}
-            </div>
-            <input
-              ref={cashDateRef}
-              id="cashDate"
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className="absolute inset-0 h-full w-full opacity-0 pointer-events-none"
-              aria-label="Seleccionar día de caja"
-              tabIndex={-1}
-            />
-          </div>
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <DayNavigator day={date} onChange={setDate}>
+        {!isLoading && (
           <span
             className={cn(
-              "inline-flex h-9 w-fit items-center gap-2 rounded-full px-4 text-sm font-medium",
-              cashRegister?.closed
-                ? "bg-muted text-muted-foreground"
-                : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+              isClosed ? "bg-foreground/6 text-muted-foreground" : "bg-ios-green/14 text-ios-green"
             )}
           >
-            <span
-              className={cn(
-                "size-2 rounded-full",
-                cashRegister?.closed ? "bg-muted-foreground" : "bg-emerald-500"
-              )}
-            />
-            {cashRegister?.closed ? "Caja cerrada" : "Caja abierta"}
+            <span className={cn("size-1.5 rounded-full", isClosed ? "bg-muted-foreground" : "bg-ios-green")} />
+            {isClosed ? "Caja cerrada" : "Caja abierta"}
           </span>
-        </div>
-      </PageCard>
-
-      <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
-        {isLoading ? (
-          Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-28 rounded-3xl sm:h-32" />
-          ))
-        ) : (
-          <>
-            <CashStat
-              icon={Banknote}
-              label="Inicio"
-              level={1}
-              value={formatCurrency(totalOpening)}
-              hint={`Efectivo ${formatCurrency(cashRegister?.openingCashAmount)} · Yape ${formatCurrency(cashRegister?.openingYapeAmount)}`}
-            />
-            <CashStat
-              icon={TrendingUp}
-              label="Ingresos"
-              level={2}
-              value={formatCurrency(totalIncome)}
-              hint={`Efectivo ${formatCurrency(cashRegister?.cashIncome)} · Yape ${formatCurrency(cashRegister?.yapeIncome)}`}
-            />
-            <CashStat
-              icon={Calculator}
-              label="Cierre esperado"
-              level={3}
-              value={formatCurrency(totalExpected)}
-              hint={`Efectivo ${formatCurrency(cashRegister?.expectedClosingCashAmount)} · Yape ${formatCurrency(cashRegister?.expectedClosingYapeAmount)}`}
-            />
-            <CashStat
-              icon={Smartphone}
-              label="Diferencia"
-              level={4}
-              value={formatCurrency(totalDifference)}
-              hint={`Efectivo ${formatCurrency(cashRegister?.cashDifference)} · Yape ${formatCurrency(cashRegister?.yapeDifference)}`}
-              tone={differenceTone(totalDifference)}
-            />
-          </>
         )}
-      </div>
+      </DayNavigator>
 
-      <PageCard title="Registro del día">
-        {error && (
-          <p className="mb-4 text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
-        {successMessage && (
-          <p className="mb-4 text-sm text-emerald-500" role="status">
-            {successMessage}
-          </p>
-        )}
-
-        {isLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <Skeleton key={index} className="h-12 rounded-2xl" />
+      <section aria-label="Resumen de caja" className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        {isLoading
+          ? SUMMARY_CARDS.map((card) => <Skeleton key={card.key} className="h-36 rounded-3xl" />)
+          : SUMMARY_CARDS.map((card) => (
+              <SummaryCard
+                key={card.key}
+                label={card.label}
+                icon={card.icon}
+                cash={amount(cashRegister?.[card.cash])}
+                yape={amount(cashRegister?.[card.yape])}
+                isDifference={card.key === "difference"}
+              />
             ))}
-          </div>
-        ) : (
-          <form className="grid gap-4" onSubmit={handleSubmit}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="openingCashAmount">Efectivo inicial</Label>
-                <Input
-                  id="openingCashAmount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.openingCashAmount}
-                  onChange={(event) =>
-                    setForm({ ...form, openingCashAmount: event.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="openingYapeAmount">Yape inicial</Label>
-                <Input
-                  id="openingYapeAmount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.openingYapeAmount}
-                  onChange={(event) =>
-                    setForm({ ...form, openingYapeAmount: event.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="closingCashAmount">Efectivo final</Label>
-                <Input
-                  id="closingCashAmount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.closingCashAmount}
-                  onChange={(event) =>
-                    setForm({ ...form, closingCashAmount: event.target.value })
-                  }
-                  placeholder={formatCurrency(cashRegister?.expectedClosingCashAmount ?? 0)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="closingYapeAmount">Yape final</Label>
-                <Input
-                  id="closingYapeAmount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.closingYapeAmount}
-                  onChange={(event) =>
-                    setForm({ ...form, closingYapeAmount: event.target.value })
-                  }
-                  placeholder={formatCurrency(cashRegister?.expectedClosingYapeAmount ?? 0)}
-                />
-              </div>
-            </div>
+      </section>
 
-            <div className="space-y-2">
-              <Label htmlFor="cashNote">Nota</Label>
-              <Input
-                id="cashNote"
-                value={form.note}
-                onChange={(event) => setForm({ ...form, note: event.target.value })}
-                placeholder="Observación de caja"
+      {isLoading ? (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-28 rounded-3xl" />
+          ))}
+        </div>
+      ) : (
+        <form className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-4" onSubmit={handleSubmit}>
+          <div className="space-y-2">
+            <SectionTitle>Apertura</SectionTitle>
+            <div className={groupClass}>
+              <AmountRow
+                id="openingCashAmount"
+                label="Efectivo"
+                icon={Banknote}
+                value={form.openingCashAmount}
+                onChange={setField("openingCashAmount")}
+              />
+              <AmountRow
+                id="openingYapeAmount"
+                label="Yape"
+                icon={Smartphone}
+                value={form.openingYapeAmount}
+                onChange={setField("openingYapeAmount")}
               />
             </div>
+          </div>
 
-            <div className="flex justify-end">
-              <Button type="submit" disabled={isSaving}>
-                <Save className="size-4" />
-                {isSaving ? "Guardando..." : "Guardar caja"}
-              </Button>
+          <div className="space-y-2">
+            <SectionTitle>Cierre</SectionTitle>
+            <div className={groupClass}>
+              <AmountRow
+                id="closingCashAmount"
+                label="Efectivo"
+                icon={Banknote}
+                value={form.closingCashAmount}
+                placeholder={amount(cashRegister?.expectedClosingCashAmount).toFixed(2)}
+                onChange={setField("closingCashAmount")}
+              />
+              <AmountRow
+                id="closingYapeAmount"
+                label="Yape"
+                icon={Smartphone}
+                value={form.closingYapeAmount}
+                placeholder={amount(cashRegister?.expectedClosingYapeAmount).toFixed(2)}
+                onChange={setField("closingYapeAmount")}
+              />
             </div>
-          </form>
-        )}
-      </PageCard>
+            <p className="px-4 text-[13px] text-muted-foreground">
+              Al guardar un monto de cierre, la caja queda cerrada. Vacío = sigue abierta.
+            </p>
+          </div>
+
+          <div className="space-y-2 lg:col-span-2">
+            <SectionTitle>Nota</SectionTitle>
+            <div className={groupClass}>
+              <textarea
+                id="cashNote"
+                rows={2}
+                value={form.note}
+                onChange={(event) => setField("note")(event.target.value)}
+                placeholder="Observación de caja"
+                aria-label="Nota"
+                className="block w-full resize-none bg-transparent px-4 py-3.5 text-base outline-none placeholder:text-muted-foreground/60"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 lg:col-span-2">
+            {error && (
+              <p className="px-4 text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+            {successMessage && (
+              <p className="px-4 text-sm text-ios-green" role="status">
+                {successMessage}
+              </p>
+            )}
+            <Button type="submit" disabled={isSaving} className="h-12 w-full rounded-2xl text-base lg:ml-auto lg:flex lg:w-56">
+              <Save className="size-5" />
+              {isSaving ? "Guardando..." : "Guardar caja"}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

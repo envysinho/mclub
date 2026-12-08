@@ -18,4 +18,6 @@ public interface ClientMembershipRepository extends JpaRepository<ClientMembersh
     long countByClientId(Long clientId);
     List<ClientMembership> findByStatusAndEndDateBefore(MembershipStatus status, LocalDate date);
     List<ClientMembership> findByStatusAndStartDateLessThanEqual(MembershipStatus status, LocalDate date);
+
+    List<ClientMembership> findByClientIdAndStatusIn(Long clientId, java.util.Collection<com.example.gym.model.MembershipStatus> statuses);
 }

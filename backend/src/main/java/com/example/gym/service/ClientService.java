@@ -40,7 +40,7 @@ public class ClientService {
     @Transactional(readOnly = true)
     public List<ClientResponse> findAll() {
         membershipStatusService.refreshExpiredMemberships();
-        return clientRepository.findAll().stream()
+        return clientRepository.findByDeletedAtIsNull().stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -75,12 +75,19 @@ public class ClientService {
     @Transactional
     public void delete(Long id) {
         Client client = getClientOrThrow(id);
-        movementRepository.clearClientReferences(client.getId());
-        clientRepository.delete(client);
+        // Soft delete: the client disappears from the lists, but their sales, memberships and
+        // attendances stay, so reports and past movements keep the client's name.
+        client.setDeletedAt(java.time.Instant.now());
+        client.setActive(false);
+        clientMembershipRepository
+                .findByClientIdAndStatusIn(client.getId(), List.of(MembershipStatus.ACTIVE, MembershipStatus.PENDING))
+                .forEach(membership -> membership.setStatus(MembershipStatus.CANCELLED));
+        clientRepository.save(client);
     }
 
     Client getClientOrThrow(Long id) {
         return clientRepository.findById(id)
+                .filter(client -> !client.isDeleted())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente no encontrado"));
     }
 
