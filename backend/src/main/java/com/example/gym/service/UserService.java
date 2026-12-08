@@ -1,7 +1,9 @@
 package com.example.gym.service;
 
+import java.util.Comparator;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,9 +23,15 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    private final String supportUsername;
+
+    public UserService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            @Value("${app.support.username:envysinho}") String supportUsername) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.supportUsername = supportUsername.trim();
     }
 
     @Transactional(readOnly = true)
@@ -60,7 +68,12 @@ public class UserService {
                 ? userRepository.findAll()
                 : List.of(actor);
 
+        // The support account always comes first, however many other users there are;
+        // the rest keep their creation order.
         return users.stream()
+                .sorted(Comparator
+                        .comparing((User user) -> !user.getUsername().equalsIgnoreCase(supportUsername))
+                        .thenComparing(User::getId))
                 .map(UserResponse::from)
                 .toList();
     }
