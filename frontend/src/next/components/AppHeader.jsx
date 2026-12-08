@@ -279,7 +279,7 @@ function AppHeader({
       <div className="ml-auto flex shrink-0 items-center gap-2">
 
         {isImpersonating && (
-          <div className="flex h-11 shrink-0 items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/10 pr-1 pl-3 text-xs text-amber-700 dark:text-amber-200">
+          <div className="glass flex h-11 shrink-0 items-center gap-2 rounded-full pr-1 pl-3 text-xs text-amber-700 dark:text-amber-200">
             <ShieldCheck className="size-4 shrink-0" />
             <span className="hidden max-w-48 truncate sm:inline">
               {impersonatorName} como {userName}
@@ -289,7 +289,7 @@ function AppHeader({
               onClick={onStopImpersonation}
               aria-label="Volver a sudo"
               title="Volver a sudo"
-              className="inline-flex size-8 items-center justify-center rounded-full hover:bg-amber-500/20"
+              className="inline-flex size-8 items-center justify-center rounded-full transition-colors hover:bg-amber-500/20"
             >
               <LogOut className="size-3.5" />
             </button>

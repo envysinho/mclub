@@ -168,7 +168,7 @@ function Users({ canSeePresence = false, canImpersonate = false }) {
   }, [canSeePresence]);
 
   const canManageAllUsers = isSudoRole(currentUser?.role);
-  const canViewUserTokens = isSudoRole(currentUser?.role);
+  const canViewUserTokens = canImpersonate && isSudoRole(currentUser?.role);
   const canCreateUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canDeleteUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canEditUser = (user) => canManageAllUsers || currentUser?.id === user.id;

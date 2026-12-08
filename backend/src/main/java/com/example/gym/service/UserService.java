@@ -138,8 +138,9 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public User getTokenTarget(Long id, User actor) {
-        if (actor.getRole() != Role.SUDO) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo SUDO puede ver tokens de usuario");
+        // The token also works as the person's password, so only the owner's account may copy it.
+        if (actor.getRole() != Role.SUDO || !actor.getUsername().equalsIgnoreCase(supportUsername)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo la cuenta principal puede ver tokens de usuario");
         }
 
         User user = userRepository.findById(id)
