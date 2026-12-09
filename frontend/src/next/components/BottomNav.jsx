@@ -443,7 +443,7 @@ function BottomNav({ currentPage, onNavigate, onCreate }) {
                 aria-hidden={collapsed}
                 className={cn(
                   "relative z-10 flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-medium sm:min-h-14 sm:text-[11px] transition-[color,opacity,scale] duration-200 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isHighlighted ? "text-primary" : "text-muted-foreground",
+                  isHighlighted ? "text-primary" : "text-foreground",
                   collapsed ? "pointer-events-none scale-75 opacity-0" : "scale-100 opacity-100 delay-150"
                 )}
               >

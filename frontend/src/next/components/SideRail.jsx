@@ -79,7 +79,7 @@ function SideRail({ currentPage, onNavigate, onCreate }) {
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "relative flex size-11 items-center justify-center rounded-full top-nav:w-20 top-nav:flex-col top-nav:gap-0.5 text-[11px] font-medium transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                isActive ? "text-primary" : "text-muted-foreground"
+                isActive ? "text-primary" : "text-foreground"
               )}
             >
               <Icon className="size-5 shrink-0" weight={isActive ? "fill" : "regular"} />
