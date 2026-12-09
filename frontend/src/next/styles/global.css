@@ -559,9 +559,9 @@ html[data-motion="off"] *::after {
 }
 
 .login-background {
-  --primary: #0054b5;
+  --primary: #0f7a4f;
   --primary-foreground: #fff;
-  --ring: #0066d6;
+  --ring: #16a068;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -599,19 +599,19 @@ html[data-motion="off"] *::after {
 .login-aurora span:nth-child(2) {
   width: min(30rem, 85vw);
   margin: 2rem 0 0 -4rem;
-  background: rgb(54 166 230 / 0.34);
+  background: rgb(52 199 140 / 0.34);
   animation: login-drift-b 32s ease-in-out infinite alternate;
 }
 
 .login-aurora span:nth-child(3) {
   width: min(22rem, 70vw);
   margin: -12rem 0 0 4rem;
-  background: color-mix(in srgb, var(--primary) 22%, rgb(120 200 255 / 0.25));
+  background: color-mix(in srgb, var(--primary) 22%, rgb(130 230 180 / 0.25));
   animation: login-drift-c 22s ease-in-out infinite alternate;
 }
 
 .dark .login-aurora span:nth-child(1) { background: color-mix(in srgb, var(--primary) 30%, transparent); }
-.dark .login-aurora span:nth-child(2) { background: rgb(54 166 230 / 0.22); }
+.dark .login-aurora span:nth-child(2) { background: rgb(52 199 140 / 0.22); }
 .dark .login-aurora span:nth-child(3) { background: color-mix(in srgb, var(--primary) 20%, transparent); }
 
 @keyframes login-drift-a {
@@ -713,9 +713,9 @@ html[data-motion="off"] .login-aurora span { animation: none; }
 
 
 .dark .login-background {
-  --primary: #55aaff;
-  --primary-foreground: #001a33;
-  --ring: #55aaff;
+  --primary: #4ade9a;
+  --primary-foreground: #032b1a;
+  --ring: #4ade9a;
 }
 
 .login-entry-display { display: none; }
