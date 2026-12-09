@@ -18,7 +18,6 @@ function readTheme() {
 function LoadingScreen() {
   return (
     <div className="boot-loader" data-theme={readTheme()} role="status" aria-label="Cargando">
-      <div className="boot-brand">M Club Gym</div>
       <div className="boot-bar">
         <div className="boot-bar-fill" />
       </div>
