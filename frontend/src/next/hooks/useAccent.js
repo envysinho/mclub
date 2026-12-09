@@ -7,6 +7,7 @@ const DEFAULT_ACCENT = "green";
 /** App colors the user can pick in Perfil. The values live in global.css ([data-accent]). */
 export const ACCENTS = [
   { id: "green", label: "Verde", swatch: "#0f7a4f" },
+  { id: "ios-green", label: "Verde iOS", swatch: "#248a3d" },
   { id: "purple", label: "Morado", swatch: "#8944ab" },
   { id: "blue", label: "Azul", swatch: "#0066d6" },
   { id: "orange", label: "Naranja", swatch: "#c93400" },
