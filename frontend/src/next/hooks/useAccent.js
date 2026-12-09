@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 
 const STORAGE_KEY = "gym-accent";
+/** The color of the login: used until someone picks another one in Perfil. */
+const DEFAULT_ACCENT = "green";
 
 /** App colors the user can pick in Perfil. The values live in global.css ([data-accent]). */
 export const ACCENTS = [
+  { id: "green", label: "Verde", swatch: "#0f7a4f" },
   { id: "purple", label: "Morado", swatch: "#8944ab" },
   { id: "blue", label: "Azul", swatch: "#0066d6" },
-  { id: "green", label: "Verde", swatch: "#248a3d" },
   { id: "orange", label: "Naranja", swatch: "#c93400" },
   { id: "pink", label: "Rosa", swatch: "#d30f45" },
   { id: "indigo", label: "Índigo", swatch: "#3634a3" },
@@ -15,15 +17,15 @@ export const ACCENTS = [
 export function getStoredAccent() {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    return ACCENTS.some((accent) => accent.id === stored) ? stored : "purple";
+    return ACCENTS.some((accent) => accent.id === stored) ? stored : DEFAULT_ACCENT;
   } catch {
-    return "purple";
+    return DEFAULT_ACCENT;
   }
 }
 
 export function applyAccent(id) {
   const root = document.documentElement;
-  if (!id || id === "purple") root.removeAttribute("data-accent");
+  if (!id || id === DEFAULT_ACCENT) root.removeAttribute("data-accent");
   else root.setAttribute("data-accent", id);
 }
 
