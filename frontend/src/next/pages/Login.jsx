@@ -90,7 +90,6 @@ function Login() {
       <div aria-hidden="true" className="login-aurora"><span /><span /><span /></div>
       <section aria-labelledby="login-heading" className="min-w-0 w-full max-w-sm px-1 text-foreground">
         <header className="mb-9 flex flex-col items-center text-center">
-          <p className="mb-1 text-sm font-semibold text-muted-foreground">M Club Gym</p>
           <h1 id="login-heading" className="text-4xl font-semibold tracking-tight">Iniciar sesión</h1>
         </header>
         <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
