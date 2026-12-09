@@ -12,7 +12,7 @@
     <!--
       Boot loader styles. Kept here (not in Tailwind) because the loader is shown before
       either interface's stylesheet exists: while the bundle downloads and while an
-      interface chunk loads (see src/Root.jsx → LoadingScreen, which reuses these classes).
+      interface chunk loads (see src/Root.tsx → LoadingScreen, which reuses these classes).
     -->
     <style>
       .boot-loader {
@@ -115,6 +115,6 @@
         // Storage unavailable: keep the light loader.
       }
     </script>
-    <script type="module" src="/src/main.jsx"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
