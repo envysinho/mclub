@@ -3,3 +3,19 @@
 .env.*
 !.env.example
 !.env.template
+
+# Dependencies and build output (generated, never committed)
+node_modules/
+target/
+dist/
+*.log
+
+# Editor / IDE files
+.settings/
+.classpath
+.project
+.idea/
+.vscode/
+
+# Stray files
+.zshrc
