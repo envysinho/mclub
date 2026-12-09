@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ChatDots, ChevronRight, LogOut, Moon, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
+import { ChatDots, ChevronRight, LogOut, Moon, RotateCcw, Search, ShieldCheck, Sun, X } from "@/next/components/icons";
 import type { UserResponse } from "@/types/api";
 import { NAV_ITEMS, type NavItem, type PageId } from "@/next/components/nav-items";
 import { BOTTOM_TAB_IDS } from "@/next/components/BottomNav";
 import { cn } from "@/lib/utils";
+import { switchUiMode, UI_MODES } from "@/ui-mode";
 import { Avatar, AvatarFallback, AvatarImage } from "@/next/components/ui/avatar";
 
 function getInitials(name = "") {
@@ -171,6 +172,18 @@ function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavi
             })}
           </div>
         )}
+
+        <div className="mt-1 border-t border-foreground/10 pt-1">
+          <button
+            type="button"
+            {...itemProps()}
+            onClick={() => run(() => switchUiMode(UI_MODES.classic))}
+            className={cn(menuItemClass, itemState)}
+          >
+            <RotateCcw className="size-5 shrink-0" />
+            Interfaz clásica
+          </button>
+        </div>
 
         {support && (
           <div className="mt-1 border-t border-foreground/10 pt-1">

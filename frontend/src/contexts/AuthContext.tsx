@@ -7,6 +7,7 @@ import {
   type LoginCredentials,
   type Session,
 } from "@/lib/auth";
+import { resetUiMode } from "@/ui-mode";
 import type { ImpersonationResponse, LoginResponse, UserResponse } from "@/types/api";
 
 interface AuthContextValue {
@@ -35,6 +36,8 @@ function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const session = await loginRequest(credentials);
+      // Every entry starts on the new interface.
+      resetUiMode();
       setUser(session.user);
       setImpersonator(null);
       return session;
@@ -47,6 +50,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     logoutRequest();
+    resetUiMode();
     setUser(null);
     setImpersonator(null);
     setError(null);

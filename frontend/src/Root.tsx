@@ -1,7 +1,9 @@
-import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import PresenceBeacon from "@/PresenceBeacon";
+import { getUiMode, UI_MODES, type UiMode } from "@/ui-mode";
 
+const ClassicApp = lazy(() => import("@/classic/index"));
 const NextApp = lazy(() => import("@/next/index"));
 const Login = lazy(() => import("@/next/login"));
 
@@ -65,13 +67,29 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+// Each interface ships its own global stylesheet (tokens, base styles). Once one has been
+// loaded in this page, mounting the other would mix both, so we reload instead.
+let mountedStyles: UiMode | null = null;
+
 function Root() {
   const { isAuthenticated } = useAuth();
+  // The login screen uses the new interface's styles.
+  const target = isAuthenticated ? getUiMode() : UI_MODES.next;
+  const needsReload = mountedStyles !== null && mountedStyles !== target;
+
+  useEffect(() => {
+    if (needsReload) window.location.reload();
+  }, [needsReload]);
+
+  if (needsReload) return <LoadingScreen />;
+  mountedStyles = target;
 
   return (
     <ErrorBoundary>
       {isAuthenticated && <PresenceBeacon />}
-      <Suspense fallback={<LoadingScreen />}>{isAuthenticated ? <NextApp /> : <Login />}</Suspense>
+      <Suspense fallback={<LoadingScreen />}>
+        {!isAuthenticated ? <Login /> : target === UI_MODES.classic ? <ClassicApp /> : <NextApp />}
+      </Suspense>
     </ErrorBoundary>
   );
 }
