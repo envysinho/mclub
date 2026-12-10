@@ -57,9 +57,8 @@ function SheetGrabber() {
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const current = drag.current
     if (!current) return
-    // Only downwards; pulling up gives a little resistance instead of moving freely.
-    const raw = event.clientY - current.startY
-    current.dy = raw > 0 ? raw : raw / 6
+    // Only downwards: pulling up would lift the sheet off the bottom edge and leave a gap.
+    current.dy = Math.max(0, event.clientY - current.startY)
     current.popup.style.translate = `0 ${current.dy}px`
   }
 
