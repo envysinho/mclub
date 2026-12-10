@@ -1,7 +1,7 @@
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { CheckIcon as Check, ChevronsUpDown, type AppIcon } from "@/next/components/icons";
+import { CheckIcon as Check, ChevronLeft, ChevronsUpDown, type AppIcon } from "@/next/components/icons";
 import { calendarPopupClass, IosCalendar } from "@/next/components/IosCalendar";
 import { Button } from "@/next/components/ui/button";
 import { SheetDescription, SheetHeader, SheetTitle } from "@/next/components/ui/sheet";
@@ -19,6 +19,23 @@ export const fieldInputClass =
 
 export const groupRowClass =
   "flex min-h-12 w-full items-center gap-3 px-4 text-left text-base outline-none transition-colors hover:bg-foreground/3 focus-visible:bg-foreground/5 disabled:opacity-50";
+
+/**
+ * "‹ Atrás" in the top-left corner of a sheet opened from another one (e.g. a client's
+ * attendances opened from their card): goes back instead of closing everything.
+ */
+export function SheetBackButton({ onClick, label = "Atrás" }: { onClick: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="absolute top-3 left-2 z-10 flex h-10 items-center gap-0.5 rounded-full pr-3 pl-1 text-base text-primary outline-none active:opacity-60 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ChevronLeft className="size-5" weight="bold" />
+      {label}
+    </button>
+  );
+}
 
 /** Centered header of a glass sheet: tinted circle, title and a short description. */
 export function SheetIntro({

@@ -35,6 +35,65 @@ function SheetOverlay({
   );
 }
 
+const DRAG_CLOSE_DISTANCE = 110
+const DRAG_CLOSE_VELOCITY = 0.6 // px per ms: a quick flick closes even if it is short
+
+/**
+ * The grabber at the top of a "card" sheet: drag it down to close the sheet, like iOS.
+ * Moves the popup with the finger; on release it either closes or springs back.
+ */
+function SheetGrabber() {
+  const closeRef = React.useRef<HTMLButtonElement>(null)
+  const drag = React.useRef<{ startY: number; startTime: number; dy: number; popup: HTMLElement } | null>(null)
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const popup = event.currentTarget.closest<HTMLElement>('[data-slot="sheet-content"]')
+    if (!popup || (event.pointerType === "mouse" && event.button !== 0)) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { startY: event.clientY, startTime: performance.now(), dy: 0, popup }
+    popup.style.transition = "none"
+  }
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    if (!current) return
+    // Only downwards; pulling up gives a little resistance instead of moving freely.
+    const raw = event.clientY - current.startY
+    current.dy = raw > 0 ? raw : raw / 6
+    current.popup.style.translate = `0 ${current.dy}px`
+  }
+
+  const onPointerEnd = () => {
+    const current = drag.current
+    if (!current) return
+    drag.current = null
+    const velocity = current.dy / Math.max(1, performance.now() - current.startTime)
+    current.popup.style.transition = ""
+    if (current.dy > DRAG_CLOSE_DISTANCE || (current.dy > 20 && velocity > DRAG_CLOSE_VELOCITY)) {
+      current.popup.style.translate = "0 100%"
+      closeRef.current?.click()
+    } else {
+      current.popup.style.translate = ""
+    }
+  }
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="-mb-2 flex h-6 w-full shrink-0 cursor-grab touch-none justify-center pt-2 active:cursor-grabbing"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+      >
+        <span className="h-1.5 w-10 rounded-full bg-foreground/20" />
+      </div>
+      <SheetPrimitive.Close ref={closeRef} hidden tabIndex={-1} aria-hidden="true" />
+    </>
+  )
+}
+
 function SheetContent({
   className,
   children,
@@ -70,9 +129,7 @@ function SheetContent({
             "h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-y-auto border-t-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none data-[side=bottom]:data-starting-style:translate-y-full data-[side=bottom]:data-ending-style:translate-y-full"
         )}
         {...props}>
-        {isCard && (
-          <span aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-foreground/20" />
-        )}
+        {isCard && <SheetGrabber />}
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close

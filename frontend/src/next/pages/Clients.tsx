@@ -32,6 +32,7 @@ import {
   FormSelect,
   groupRowClass,
   IosSwitch,
+  SheetBackButton,
   SheetIntro,
   SheetSubmit,
 } from "@/next/components/ios-form";
@@ -469,6 +470,8 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
   const [clientFilter, setClientFilter] = useState<ClientFilter>("all");
   const [visibleClientCount, setVisibleClientCount] = useState(CLIENTS_PAGE_SIZE);
   const [detailClientId, setDetailClientId] = useState<number | null>(null);
+  // Client whose card opened the current sub-sheet (attendances, edit, renew, QR): "Atrás" returns to it.
+  const [returnToDetailId, setReturnToDetailId] = useState<number | null>(null);
   const [qrMembership, setQrMembership] = useState<QrMembership | null>(null);
   const [updatingClientStatusId, setUpdatingClientStatusId] = useState<number | null>(null);
 
@@ -979,7 +982,22 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
   // Actions started from the client card close it first, so their own sheet or notice is visible.
   const fromDetail = (action: (client: ClientResponse) => void) => (client: ClientResponse) => {
     setDetailClientId(null);
+    setReturnToDetailId(client.id);
     action(client);
+  };
+
+  // Once no sub-sheet is open, forget where it came from.
+  const isSubSheetOpen = Boolean(attendanceClient || renewalClient || showClientForm || qrMembership);
+  useEffect(() => {
+    if (!isSubSheetOpen) setReturnToDetailId(null);
+  }, [isSubSheetOpen]);
+
+  /** Closes a sub-sheet and reopens the client's card it was opened from. */
+  const backToDetail = (closeSubSheet: () => void) => {
+    const clientId = returnToDetailId;
+    closeSubSheet();
+    setReturnToDetailId(null);
+    setDetailClientId(clientId);
   };
 
   const isClientsModule = module === "clients";
@@ -1065,6 +1083,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
           }}
         >
           <SheetContent presentation="card">
+            {returnToDetailId != null && <SheetBackButton onClick={() => backToDetail(() => setQrMembership(null))} />}
             <SheetIntro
               icon={QrCode}
               tintClass="bg-ios-indigo/12 text-ios-indigo"
@@ -1214,6 +1233,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                           const membership = detailClient.activeMembership;
                           if (!membership) return;
                           setDetailClientId(null);
+                          setReturnToDetailId(detailClient.id);
                           setQrMembership({
                             membershipId: membership.id,
                             accessToken: membership.accessToken,
@@ -1301,6 +1321,17 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
           }}
         >
           <SheetContent presentation="card">
+            {returnToDetailId != null && (
+              <SheetBackButton
+                onClick={() =>
+                  backToDetail(() => {
+                    setAttendanceClient(null);
+                    setAttendances([]);
+                    setAttendanceError(null);
+                  })
+                }
+              />
+            )}
             {attendanceClient && (
               <>
                 <SheetIntro
@@ -1378,6 +1409,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
           }}
         >
           <SheetContent presentation="card">
+            {returnToDetailId != null && <SheetBackButton onClick={() => backToDetail(resetRenewalForm)} />}
             <SheetIntro
               icon={RefreshCw}
               tintClass="bg-ios-green/14 text-ios-green"
@@ -1563,6 +1595,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
               }}
             >
               <SheetContent presentation="card">
+                {returnToDetailId != null && <SheetBackButton onClick={() => backToDetail(resetClientForm)} />}
                 <SheetIntro
                   icon={editingClient ? undefined : UserPlus}
                   initials={editingClient ? getInitials(fullName(editingClient)) : undefined}
