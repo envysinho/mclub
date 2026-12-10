@@ -339,7 +339,17 @@ function saleClientTone(client: ClientResponse): { avatar: string; text: string 
 }
 
 /** One client whose membership ends soon: who, when, and the two things reception does about it. */
-function ExpiringRow({ client, canRenew, onRenew }: { client: ClientResponse; canRenew: boolean; onRenew: (client: ClientResponse) => void }) {
+function ExpiringRow({
+  client,
+  canRenew,
+  onRenew,
+  onOpen,
+}: {
+  client: ClientResponse;
+  canRenew: boolean;
+  onRenew: (client: ClientResponse) => void;
+  onOpen: (client: ClientResponse) => void;
+}) {
   const days = getMembershipDaysRemaining(client);
   const urgent = days <= 3;
   const reminderUrl = buildWhatsappReminderUrl(client);
@@ -348,23 +358,29 @@ function ExpiringRow({ client, canRenew, onRenew }: { client: ClientResponse; ca
     <li className="group/row flex items-center gap-3 sm:gap-4">
       <span
         className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+          "flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-sm font-semibold",
           urgent ? TINTS.red.soft : TINTS.orange.soft
         )}
         aria-hidden="true"
+        onClick={() => onOpen(client)}
       >
         {initials(client)}
       </span>
       <div className="flex min-w-0 flex-1 items-center gap-3 border-b border-border/70 py-3 group-last/row:border-0">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{fullName(client)}</p>
-          <p className="truncate text-sm text-muted-foreground">
+        {/* Tapping the name opens the client's card; looks exactly like plain text (no chevron). */}
+        <button
+          type="button"
+          onClick={() => onOpen(client)}
+          className="min-w-0 flex-1 text-left outline-none focus-visible:underline"
+        >
+          <span className="block truncate font-medium">{fullName(client)}</span>
+          <span className="block truncate text-sm text-muted-foreground">
             <span className={cn("font-medium", urgent ? TINTS.red.text : TINTS.orange.text)}>
               {expiringLabel(client.activeMembership?.endDate)}
             </span>
             {client.activeMembership?.planName ? ` · ${client.activeMembership.planName}` : ""}
-          </p>
-        </div>
+          </span>
+        </button>
         {reminderUrl && (
           <a
             href={reminderUrl}
@@ -391,6 +407,113 @@ function ExpiringRow({ client, canRenew, onRenew }: { client: ClientResponse; ca
         )}
       </div>
     </li>
+  );
+}
+
+const clientDateFormatter = new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long", year: "numeric" });
+
+function formatLongDate(dateValue: string | null | undefined) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateValue ?? ""));
+  const date = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(dateValue ?? "");
+  return Number.isNaN(date.getTime()) ? "—" : clientDateFormatter.format(date);
+}
+
+function daysLeftText(days: number) {
+  if (!Number.isFinite(days)) return null;
+  if (days < 0) return "Ya venció";
+  if (days === 0) return "Vence hoy";
+  if (days === 1) return "Queda 1 día";
+  return `Quedan ${days} días`;
+}
+
+function DetailRow({ label, value, note, noteClass }: { label: string; value: ReactNode; note?: ReactNode; noteClass?: string }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+      <span className="shrink-0 text-base">{label}</span>
+      <span className="min-w-0 text-right">
+        <span className="block text-base tabular-nums text-muted-foreground">{value}</span>
+        {note && <span className={cn("block text-[13px]", noteClass)}>{note}</span>}
+      </span>
+    </div>
+  );
+}
+
+/** The client's card from "Por vencer esta semana": who, their membership, and the two quick actions. */
+function ExpiringClientSheet({
+  client,
+  canRenew,
+  onRenew,
+  onClose,
+}: {
+  client: ClientResponse | null;
+  canRenew: boolean;
+  onRenew: (client: ClientResponse) => void;
+  onClose: () => void;
+}) {
+  const membership = client?.activeMembership;
+  const days = client ? getMembershipDaysRemaining(client) : Number.POSITIVE_INFINITY;
+  const urgent = days <= 3;
+  const tint = urgent ? TINTS.red : TINTS.orange;
+  const reminderUrl = client ? buildWhatsappReminderUrl(client) : null;
+  const actionClass =
+    "flex flex-col items-center gap-1.5 rounded-2xl bg-card px-2 py-3 text-xs font-medium text-primary shadow-soft transition-transform outline-none active:scale-95 focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <Sheet open={Boolean(client)} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent presentation="card">
+        {client && (
+          <>
+            <div className="flex flex-col items-center gap-2 px-12 pt-2 text-center">
+              <span
+                className={cn("flex size-20 items-center justify-center rounded-full text-2xl font-semibold", tint.soft)}
+                aria-hidden="true"
+              >
+                {initials(client)}
+              </span>
+              <SheetTitle className="text-xl font-semibold tracking-tight">{fullName(client)}</SheetTitle>
+              <SheetDescription>
+                {[client.phone || "Sin teléfono", client.documentId].filter(Boolean).join(" · ")}
+              </SheetDescription>
+              <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", tint.soft)}>
+                <span className={cn("size-1.5 rounded-full", urgent ? "bg-ios-red" : "bg-ios-orange")} aria-hidden="true" />
+                {expiringLabel(membership?.endDate)}
+              </span>
+            </div>
+
+            <div className="grid gap-5 px-4 pb-6">
+              {(reminderUrl || canRenew) && (
+                <div className={cn("grid gap-2", reminderUrl && canRenew ? "grid-cols-2" : "grid-cols-1")}>
+                  {reminderUrl && (
+                    <a href={reminderUrl} target="_blank" rel="noreferrer" className={actionClass}>
+                      <MessageCircle className="size-6" weight="fill" />
+                      WhatsApp
+                    </a>
+                  )}
+                  {canRenew && (
+                    <button type="button" className={actionClass} onClick={() => onRenew(client)}>
+                      <RefreshCw className="size-6" weight="fill" />
+                      Renovar
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <FormSection title="Membresía">
+                <DetailRow label="Plan" value={membership?.planName ?? "—"} />
+                <DetailRow label="Empezó" value={formatLongDate(membership?.startDate)} />
+                <DetailRow
+                  label="Vence"
+                  value={formatLongDate(membership?.endDate)}
+                  note={daysLeftText(days)}
+                  noteClass={tint.text}
+                />
+                <DetailRow label="Cliente desde" value={formatLongDate(client.createdAt)} />
+              </FormSection>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -460,6 +583,7 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
   const [saleOptionsLoaded, setSaleOptionsLoaded] = useState(false);
   const [isSaleSubmitting, setIsSaleSubmitting] = useState(false);
   const [membershipQr, setMembershipQr] = useState<QrMembership | null>(null);
+  const [expiringDetailClient, setExpiringDetailClient] = useState<ClientResponse | null>(null);
   const [showMembershipQrSheet, setShowMembershipQrSheet] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<MovementResponse | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1064,6 +1188,15 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
+      <ExpiringClientSheet
+        client={expiringDetailClient}
+        canRenew={canRenewMemberships}
+        onRenew={(target) => {
+          setExpiringDetailClient(null);
+          onRenew?.(target.id);
+        }}
+        onClose={() => setExpiringDetailClient(null)}
+      />
       <DeleteConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Eliminar movimiento"
@@ -1619,6 +1752,7 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
                   client={client}
                   canRenew={canRenewMemberships}
                   onRenew={(target) => onRenew?.(target.id)}
+                  onOpen={setExpiringDetailClient}
                 />
               ))}
             </ul>
