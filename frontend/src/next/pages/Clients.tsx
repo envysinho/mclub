@@ -70,6 +70,7 @@ import { normalizeSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { buildWhatsappReminderUrl, getMembershipDaysRemaining } from "@/lib/memberships";
 import { getInitials } from "@/next/components/sale/SaleFormParts";
+import { blockNonDecimalKey, blockNonIntegerKey, sanitizeDecimalInput, sanitizeIntegerInput } from "@/lib/inputs";
 
 type ClientForm = {
   firstName: string;
@@ -1467,14 +1468,13 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                       <span className="text-base text-muted-foreground">S/</span>
                       <input
                         id="renewalYapeAmount"
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        min="0"
-                        step="0.01"
+                        onKeyDown={blockNonDecimalKey}
                         placeholder="0.00"
                         className={cn(fieldInputClass, "tabular-nums")}
                         value={renewalForm.yapeAmount}
-                        onChange={(event) => setRenewalForm({ ...renewalForm, yapeAmount: event.target.value })}
+                        onChange={(event) => setRenewalForm({ ...renewalForm, yapeAmount: sanitizeDecimalInput(event.target.value) })}
                         required
                       />
                     </FormRow>
@@ -1482,14 +1482,13 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                       <span className="text-base text-muted-foreground">S/</span>
                       <input
                         id="renewalCashAmount"
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        min="0"
-                        step="0.01"
+                        onKeyDown={blockNonDecimalKey}
                         placeholder="0.00"
                         className={cn(fieldInputClass, "tabular-nums")}
                         value={renewalForm.cashAmount}
-                        onChange={(event) => setRenewalForm({ ...renewalForm, cashAmount: event.target.value })}
+                        onChange={(event) => setRenewalForm({ ...renewalForm, cashAmount: sanitizeDecimalInput(event.target.value) })}
                         required
                       />
                     </FormRow>
@@ -1876,10 +1875,8 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                       <FormRow label="Duración" htmlFor="planDuration">
                         <input
                           id="planDuration"
-                          type="number"
+                          type="text"
                           inputMode="numeric"
-                          min="1"
-                          step="1"
                           className={cn(fieldInputClass, "tabular-nums")}
                           placeholder="30"
                           value={planForm.durationDays}
@@ -1887,7 +1884,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                           onKeyDown={preventInvalidIntegerKey}
                           onPaste={preventInvalidIntegerPaste}
                           onChange={(e) =>
-                            setPlanForm({ ...planForm, durationDays: sanitizePositiveIntegerInput(e.target.value) })
+                            setPlanForm({ ...planForm, durationDays: sanitizePositiveIntegerInput(sanitizeIntegerInput(e.target.value)) })
                           }
                           required
                         />

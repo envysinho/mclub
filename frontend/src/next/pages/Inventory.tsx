@@ -29,6 +29,7 @@ import { createStockMovement, getInventory } from "@/lib/api";
 import { formatCurrency, PAYMENT_METHOD_LABELS } from "@/lib/constants";
 import { formatMonthValue } from "@/lib/months";
 import { cn } from "@/lib/utils";
+import { blockNonDecimalKey, blockNonIntegerKey, sanitizeDecimalInput } from "@/lib/inputs";
 
 type MovementForm = {
   productId: string;
@@ -670,10 +671,9 @@ function Inventory() {
                     <FormRow label="Unidades que llegaron" htmlFor="inventoryQuantity">
                       <input
                         id="inventoryQuantity"
-                        type="number"
+                        type="text"
                         inputMode="numeric"
-                        min="1"
-                        step="1"
+                        onKeyDown={blockNonIntegerKey}
                         placeholder="0"
                         className={cn(fieldInputClass, "tabular-nums")}
                         value={movementForm.quantity}
@@ -687,17 +687,16 @@ function Inventory() {
                       <span className="text-base text-muted-foreground">S/</span>
                       <input
                         id="purchaseAmount"
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        min="0.01"
-                        step="0.01"
+                        onKeyDown={blockNonDecimalKey}
                         placeholder="0.00"
                         className={cn(fieldInputClass, "tabular-nums")}
                         value={movementForm.purchaseAmount}
                         onChange={(event) =>
                           setMovementForm({
                             ...movementForm,
-                            purchaseAmount: event.target.value,
+                            purchaseAmount: sanitizeDecimalInput(event.target.value),
                             yapeAmount: "",
                             cashAmount: "",
                           })
@@ -729,14 +728,13 @@ function Inventory() {
                           <span className="text-base text-muted-foreground">S/</span>
                           <input
                             id="purchaseYapeAmount"
-                            type="number"
+                            type="text"
                             inputMode="decimal"
-                            min="0"
-                            step="0.01"
+                            onKeyDown={blockNonDecimalKey}
                             placeholder="0.00"
                             className={cn(fieldInputClass, "tabular-nums")}
                             value={movementForm.yapeAmount}
-                            onChange={(event) => setPurchaseYape(event.target.value)}
+                            onChange={(event) => setPurchaseYape(sanitizeDecimalInput(event.target.value))}
                           />
                         </FormRow>
                         <div className="flex min-h-12 items-center justify-between gap-3 px-4">
@@ -774,10 +772,9 @@ function Inventory() {
                   <FormRow label="Hay realmente" htmlFor="inventoryCounted">
                     <input
                       id="inventoryCounted"
-                      type="number"
+                      type="text"
                       inputMode="numeric"
-                      min="0"
-                      step="1"
+                      onKeyDown={blockNonIntegerKey}
                       placeholder="0"
                       className={cn(fieldInputClass, "tabular-nums")}
                       value={movementForm.counted}

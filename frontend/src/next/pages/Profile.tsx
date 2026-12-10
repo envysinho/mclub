@@ -23,6 +23,7 @@ import { getProfileStats, updateProfile } from "@/lib/api";
 import { formatCurrency } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { ProfileStatsResponse, UpdateProfileRequest } from "@/types/api";
+import { sanitizeDigitsInput, sanitizeTextInput } from "@/lib/inputs";
 
 const AVATAR_SIZE = 256;
 
@@ -352,7 +353,7 @@ function Profile({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: (
               id="profileName"
               className={fieldInputClass}
               value={form.name}
-              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              onChange={(event) => setForm({ ...form, name: sanitizeTextInput(event.target.value) })}
               placeholder="Tu nombre"
               autoComplete="name"
               required
@@ -362,11 +363,12 @@ function Profile({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: (
             <input
               id="profilePhone"
               type="tel"
-              inputMode="tel"
+              inputMode="numeric"
+              maxLength={9}
               className={fieldInputClass}
               value={form.phone}
-              onChange={(event) => setForm({ ...form, phone: event.target.value })}
-              placeholder="999 999 999"
+              onChange={(event) => setForm({ ...form, phone: sanitizeDigitsInput(event.target.value, 9) })}
+              placeholder="9 dígitos"
               autoComplete="tel"
             />
           </FormRow>

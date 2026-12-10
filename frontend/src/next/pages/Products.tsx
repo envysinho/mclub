@@ -34,6 +34,7 @@ import {
 import { formatCurrency, PAYMENT_METHOD_LABELS } from "@/lib/constants";
 import { normalizeSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import { blockNonDecimalKey, sanitizeDecimalInput } from "@/lib/inputs";
 
 type ProductForm = {
   name: string;
@@ -484,14 +485,13 @@ function Products({ searchQuery = "", pendingAction = null, onActionHandled }: P
                     <span className="text-base text-muted-foreground">S/</span>
                     <input
                       id="productPurchaseAmount"
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      min="0"
-                      step="0.01"
+                      onKeyDown={blockNonDecimalKey}
                       className={cn(fieldInputClass, "tabular-nums")}
                       placeholder="0.00"
                       value={productForm.purchaseAmount}
-                      onChange={(event) => setProductForm({ ...productForm, purchaseAmount: event.target.value })}
+                      onChange={(event) => setProductForm({ ...productForm, purchaseAmount: sanitizeDecimalInput(event.target.value) })}
                     />
                   </FormRow>
                   <FormRow label="Medio de pago" htmlFor="productPaymentMethod">
@@ -520,28 +520,26 @@ function Products({ searchQuery = "", pendingAction = null, onActionHandled }: P
                         <span className="text-base text-muted-foreground">S/</span>
                         <input
                           id="productPurchaseYapeAmount"
-                          type="number"
+                          type="text"
                           inputMode="decimal"
-                          min="0"
-                          step="0.01"
+                          onKeyDown={blockNonDecimalKey}
                           className={cn(fieldInputClass, "tabular-nums")}
                           placeholder="0.00"
                           value={productForm.yapeAmount}
-                          onChange={(event) => setProductForm({ ...productForm, yapeAmount: event.target.value })}
+                          onChange={(event) => setProductForm({ ...productForm, yapeAmount: sanitizeDecimalInput(event.target.value) })}
                         />
                       </FormRow>
                       <FormRow label="Efectivo" htmlFor="productPurchaseCashAmount">
                         <span className="text-base text-muted-foreground">S/</span>
                         <input
                           id="productPurchaseCashAmount"
-                          type="number"
+                          type="text"
                           inputMode="decimal"
-                          min="0"
-                          step="0.01"
+                          onKeyDown={blockNonDecimalKey}
                           className={cn(fieldInputClass, "tabular-nums")}
                           placeholder="0.00"
                           value={productForm.cashAmount}
-                          onChange={(event) => setProductForm({ ...productForm, cashAmount: event.target.value })}
+                          onChange={(event) => setProductForm({ ...productForm, cashAmount: sanitizeDecimalInput(event.target.value) })}
                         />
                       </FormRow>
                     </>

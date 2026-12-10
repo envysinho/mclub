@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getCashRegister, saveCashRegister } from "@/lib/api";
 import { formatCurrency } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { blockNonDecimalKey, sanitizeDecimalInput } from "@/lib/inputs";
 
 type CashForm = {
   openingCashAmount: string;
@@ -170,13 +171,12 @@ function AmountRow({
         S/
         <input
           id={id}
-          type="number"
+          type="text"
           inputMode="decimal"
-          min="0"
-          step="0.01"
+          onKeyDown={blockNonDecimalKey}
           value={value}
           placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => onChange(sanitizeDecimalInput(event.target.value))}
           className="w-24 bg-transparent text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-base text-foreground tabular-nums outline-none placeholder:text-muted-foreground/60 sm:w-32"
         />
       </span>

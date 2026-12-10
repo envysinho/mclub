@@ -35,6 +35,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { createUser, deleteUser, getPresence, getUserToken, impersonateUser, listUsers, updateUser } from "@/lib/api";
 import { presenceLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { sanitizeTextInput } from "@/lib/inputs";
 
 type UserForm = {
   username: string;
@@ -660,7 +661,7 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
                   id="userName"
                   className={fieldInputClass}
                   value={userForm.name}
-                  onChange={(event) => setUserForm({ ...userForm, name: event.target.value })}
+                  onChange={(event) => setUserForm({ ...userForm, name: sanitizeTextInput(event.target.value) })}
                   placeholder="Nombre y apellido"
                   autoComplete="off"
                   required

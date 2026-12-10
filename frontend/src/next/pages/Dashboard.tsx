@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { ClientResponse, DashboardResponse, MembershipPlanResponse, MovementResponse, PaymentMethod, ProductResponse } from "@/types/api";
 import type { PageId, PendingAction } from "@/next/components/nav-items";
 import {
@@ -57,6 +57,7 @@ import {
   listProducts,
   renewMembership,
   sellProduct,
+  updateClient,
 } from "@/lib/api";
 import {
   formatCurrency,
@@ -69,6 +70,7 @@ import { cn } from "@/lib/utils";
 import { MovementRow, TINTS, type TintName } from "@/next/components/movements";
 import type { QrMembership } from "@/next/components/MembershipQrCard";
 import { buildWhatsappReminderUrl, getMembershipDaysRemaining } from "@/lib/memberships";
+import { blockNonDecimalKey, sanitizeDecimalInput } from "@/lib/inputs";
 
 type SaleType = "membership" | "product";
 type ClientMode = "new" | "existing" | "";
@@ -318,6 +320,22 @@ function expiringLabel(endDate: string | null | undefined) {
 
 function initials(client: Pick<ClientResponse, "firstName" | "lastName">) {
   return `${client.firstName?.[0] ?? ""}${client.lastName?.[0] ?? ""}`.toUpperCase();
+}
+
+const GREY_CLIENT_TONE = { avatar: "bg-foreground/6 text-muted-foreground", text: "text-muted-foreground" };
+
+/**
+ * Traffic-light colours for a client in the sale's client list, same rule as the Clients page:
+ * green active, orange ≤7 days, red ≤3 days, accent when scheduled, grey without membership.
+ */
+function saleClientTone(client: ClientResponse): { avatar: string; text: string } {
+  const membership = client.activeMembership;
+  if (client.active === false || !membership) return GREY_CLIENT_TONE;
+  if (membership.status === "PENDING") return { avatar: "bg-primary/12 text-primary", text: "text-primary" };
+  const days = getMembershipDaysRemaining(client);
+  if (days <= 3) return { avatar: "bg-ios-red/12 text-ios-red", text: "text-ios-red" };
+  if (days <= 7) return { avatar: "bg-ios-orange/14 text-ios-orange", text: "text-ios-orange" };
+  return { avatar: "bg-ios-green/14 text-ios-green", text: "text-ios-green" };
 }
 
 /** One client whose membership ends soon: who, when, and the two things reception does about it. */
@@ -687,7 +705,7 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
   const saleSteps = SALE_STEPS[saleForm.type] ?? SALE_STEPS.membership;
   const currentSaleStep = saleSteps[saleStep] ?? "type";
   const isLastSaleStep = saleStep === saleSteps.length - 1;
-  const isNewSaleClientValid =
+  const isSaleClientFormValid =
     TEXT_ONLY_VALUE_PATTERN.test(saleForm.client.firstName.trim()) &&
     TEXT_ONLY_VALUE_PATTERN.test(saleForm.client.lastName.trim());
   const isMixedPaymentValid =
@@ -701,8 +719,10 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
     type: true,
     client:
       saleForm.clientMode === "new"
-        ? isNewSaleClientValid
-        : saleForm.type === "product" || Boolean(selectedClient),
+        ? isSaleClientFormValid
+        : selectedClient
+          ? isSaleClientFormValid
+          : saleForm.type === "product",
     plan: Boolean(selectedPlan) && Boolean(saleForm.startDate) && Boolean(saleForm.endDate),
     product: Boolean(selectedProduct) && POSITIVE_INTEGER_PATTERN.test(saleForm.quantity),
     pay: isSaleReady && isMixedPaymentValid,
@@ -741,6 +761,7 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
       ...saleForm,
       clientMode: "new",
       clientId: "",
+      client: { ...EMPTY_SALE_CLIENT },
       startDate: saleForm.type === "membership" ? dates.startDate : saleForm.startDate,
       endDate: saleForm.type === "membership" ? dates.endDate : saleForm.endDate,
     });
@@ -822,6 +843,37 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
           handleUnauthorized
         );
         clientId = createdClient.id;
+      } else if (selectedClient) {
+        const firstName = saleForm.client.firstName.trim();
+        const lastName = saleForm.client.lastName.trim();
+        const phone = saleForm.client.phone.trim();
+        const changed =
+          firstName !== (selectedClient.firstName ?? "") ||
+          lastName !== (selectedClient.lastName ?? "") ||
+          phone !== (selectedClient.phone ?? "");
+
+        if (changed) {
+          if (!firstName || !TEXT_ONLY_VALUE_PATTERN.test(firstName)) {
+            throw new Error("Ingresa nombres solo con letras y espacios");
+          }
+          if (!lastName || !TEXT_ONLY_VALUE_PATTERN.test(lastName)) {
+            throw new Error("Ingresa apellidos solo con letras y espacios");
+          }
+          if (phone && !NINE_DIGIT_PHONE_PATTERN.test(phone)) {
+            throw new Error("El teléfono debe tener exactamente 9 dígitos");
+          }
+          await updateClient(
+            selectedClient.id,
+            {
+              firstName,
+              lastName,
+              phone: phone || null,
+              documentId: selectedClient.documentId ?? null,
+              active: selectedClient.active ?? true,
+            },
+            handleUnauthorized
+          );
+        }
       }
 
       if (saleForm.type === "membership") {
@@ -925,10 +977,74 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
       ...saleForm,
       clientMode: "existing",
       clientId,
+      // Pre-filled so reception can fix the name or update the phone right here.
+      client: client
+        ? {
+            firstName: client.firstName ?? "",
+            lastName: client.lastName ?? "",
+            phone: client.phone ?? "",
+            documentId: client.documentId ?? "",
+            active: client.active !== false,
+          }
+        : { ...EMPTY_SALE_CLIENT },
       startDate: saleForm.type === "membership" ? dates.startDate : saleForm.startDate,
       endDate: saleForm.type === "membership" ? dates.endDate : saleForm.endDate,
     });
   };
+
+  // Names and phone of whoever the sale is for: a new client, or the selected one (editable).
+  const renderSaleClientFields = (autoFocus: boolean) => (
+    <div className="divide-y divide-border/60 bg-foreground/[0.02]">
+      <FormRow label="Nombres" htmlFor="saleFirstName">
+        <input
+          id="saleFirstName"
+          className={fieldInputClass}
+          placeholder="Obligatorio"
+          autoComplete="off"
+          autoFocus={autoFocus}
+          value={saleForm.client.firstName}
+          onChange={(event) =>
+            setSaleForm({
+              ...saleForm,
+              client: { ...saleForm.client, firstName: sanitizeTextInput(event.target.value) },
+            })
+          }
+        />
+      </FormRow>
+      <FormRow label="Apellidos" htmlFor="saleLastName">
+        <input
+          id="saleLastName"
+          className={fieldInputClass}
+          placeholder="Obligatorio"
+          autoComplete="off"
+          value={saleForm.client.lastName}
+          onChange={(event) =>
+            setSaleForm({
+              ...saleForm,
+              client: { ...saleForm.client, lastName: sanitizeTextInput(event.target.value) },
+            })
+          }
+        />
+      </FormRow>
+      <FormRow label="Teléfono" htmlFor="salePhone">
+        <input
+          id="salePhone"
+          type="tel"
+          inputMode="numeric"
+          maxLength={9}
+          className={cn(fieldInputClass, "tabular-nums")}
+          placeholder="Opcional"
+          value={saleForm.client.phone}
+          onChange={(event) =>
+            setSaleForm({
+              ...saleForm,
+              client: { ...saleForm.client, phone: sanitizePhoneInput(event.target.value) },
+            })
+          }
+        />
+      </FormRow>
+    </div>
+  );
 
   const handleDeleteMovement = async (movement: MovementResponse | null) => {
     if (!movement) return;
@@ -1124,58 +1240,7 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
                         }
                       />
                     )}
-                    {saleForm.clientMode === "new" && !saleClientSearch && (
-                      <div className="divide-y divide-border/60 bg-foreground/[0.02]">
-                        <FormRow label="Nombres" htmlFor="saleFirstName">
-                          <input
-                            id="saleFirstName"
-                            className={fieldInputClass}
-                            placeholder="Obligatorio"
-                            autoComplete="off"
-                            autoFocus
-                            value={saleForm.client.firstName}
-                            onChange={(event) =>
-                              setSaleForm({
-                                ...saleForm,
-                                client: { ...saleForm.client, firstName: sanitizeTextInput(event.target.value) },
-                              })
-                            }
-                          />
-                        </FormRow>
-                        <FormRow label="Apellidos" htmlFor="saleLastName">
-                          <input
-                            id="saleLastName"
-                            className={fieldInputClass}
-                            placeholder="Obligatorio"
-                            autoComplete="off"
-                            value={saleForm.client.lastName}
-                            onChange={(event) =>
-                              setSaleForm({
-                                ...saleForm,
-                                client: { ...saleForm.client, lastName: sanitizeTextInput(event.target.value) },
-                              })
-                            }
-                          />
-                        </FormRow>
-                        <FormRow label="Teléfono" htmlFor="salePhone">
-                          <input
-                            id="salePhone"
-                            type="tel"
-                            inputMode="numeric"
-                            maxLength={9}
-                            className={cn(fieldInputClass, "tabular-nums")}
-                            placeholder="Opcional"
-                            value={saleForm.client.phone}
-                            onChange={(event) =>
-                              setSaleForm({
-                                ...saleForm,
-                                client: { ...saleForm.client, phone: sanitizePhoneInput(event.target.value) },
-                              })
-                            }
-                          />
-                        </FormRow>
-                      </div>
-                    )}
+                    {saleForm.clientMode === "new" && !saleClientSearch && renderSaleClientFields(true)}
                     {visibleSaleClients.map((client) => {
                       const membership = client.activeMembership;
                       const subtitle =
@@ -1184,19 +1249,29 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
                           : membership
                             ? `${membership.planName ?? "Membresía"} · hasta ${formatDisplayDate(dateValueToInput(membership.endDate))}`
                             : "Sin membresía activa";
+                      const tone = saleClientTone(client);
+                      const isSelected =
+                        saleForm.clientMode === "existing" && saleForm.clientId === String(client.id);
                       return (
-                        <ChoiceCard
-                          key={client.id}
-                          selected={saleForm.clientMode === "existing" && saleForm.clientId === String(client.id)}
-                          onSelect={() => handleExistingSaleClientChange(String(client.id))}
-                          title={fullName(client)}
-                          subtitle={subtitle}
-                          leading={
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ios-blue/12 text-xs font-semibold text-ios-blue">
-                              {getInitials(fullName(client))}
-                            </span>
-                          }
-                        />
+                        <Fragment key={client.id}>
+                          <ChoiceCard
+                            selected={isSelected}
+                            onSelect={() => handleExistingSaleClientChange(String(client.id))}
+                            title={fullName(client)}
+                            subtitle={<span className={tone.text}>{subtitle}</span>}
+                            leading={
+                              <span
+                                className={cn(
+                                  "flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                                  tone.avatar
+                                )}
+                              >
+                                {getInitials(fullName(client))}
+                              </span>
+                            }
+                          />
+                          {isSelected && renderSaleClientFields(false)}
+                        </Fragment>
                       );
                     })}
                   </div>
@@ -1387,15 +1462,14 @@ function Dashboard({ onNavigate, onRenew, pendingAction = null, onActionHandled 
                         <span className="text-base text-muted-foreground">S/</span>
                         <input
                           id="saleYapeAmount"
-                          type="number"
+                          type="text"
                           inputMode="decimal"
-                          min="0"
-                          step="0.01"
+                          onKeyDown={blockNonDecimalKey}
                           placeholder="0.00"
                           autoFocus
                           className={cn(fieldInputClass, "tabular-nums")}
                           value={saleForm.yapeAmount}
-                          onChange={(event) => handleSaleMixedYapeChange(event.target.value)}
+                          onChange={(event) => handleSaleMixedYapeChange(sanitizeDecimalInput(event.target.value))}
                         />
                       </FormRow>
                       <div className="flex min-h-12 items-center justify-between gap-3 px-4">
