@@ -322,15 +322,15 @@ function initials(client: Pick<ClientResponse, "firstName" | "lastName">) {
   return `${client.firstName?.[0] ?? ""}${client.lastName?.[0] ?? ""}`.toUpperCase();
 }
 
-const GREY_CLIENT_TONE = { avatar: "bg-foreground/6 text-muted-foreground", text: "text-muted-foreground" };
+const NO_MEMBERSHIP_CLIENT_TONE = { avatar: "bg-ios-blue/12 text-ios-blue", text: "text-muted-foreground" };
 
 /**
  * Traffic-light colours for a client in the sale's client list, same rule as the Clients page:
- * green active, orange ≤7 days, red ≤3 days, accent when scheduled, grey without membership.
+ * green active, orange ≤7 days, red ≤3 days, accent when scheduled, blue (muted text) without membership.
  */
 function saleClientTone(client: ClientResponse): { avatar: string; text: string } {
   const membership = client.activeMembership;
-  if (client.active === false || !membership) return GREY_CLIENT_TONE;
+  if (client.active === false || !membership) return NO_MEMBERSHIP_CLIENT_TONE;
   if (membership.status === "PENDING") return { avatar: "bg-primary/12 text-primary", text: "text-primary" };
   const days = getMembershipDaysRemaining(client);
   if (days <= 3) return { avatar: "bg-ios-red/12 text-ios-red", text: "text-ios-red" };
