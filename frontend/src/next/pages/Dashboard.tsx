@@ -480,7 +480,7 @@ function ExpiringClientSheet({
               </span>
             </div>
 
-            <div className="grid gap-5 px-4 pb-6">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
               {(reminderUrl || canRenew) && (
                 <div className={cn("grid gap-2", reminderUrl && canRenew ? "grid-cols-2" : "grid-cols-1")}>
                   {reminderUrl && (

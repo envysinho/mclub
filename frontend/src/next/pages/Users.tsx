@@ -539,7 +539,7 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
                 </span>
               </SheetHeader>
 
-              <div className="grid gap-5 px-4 pb-6">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                 <p className="px-4 text-center text-sm text-muted-foreground">
                   {roleInfo(detailUser.role).description}
                 </p>
@@ -654,7 +654,7 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
                 : "Crea una cuenta para que alguien de tu equipo pueda entrar."
             }
           />
-          <form onSubmit={handleSubmit} className="grid gap-5 px-4 pb-6">
+          <form onSubmit={handleSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
             <FormSection title="Datos" footer="Con el usuario y la contraseña se inicia sesión.">
               <FormRow label="Nombre" htmlFor="userName">
                 <input

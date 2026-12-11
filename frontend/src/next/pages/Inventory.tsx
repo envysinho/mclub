@@ -556,7 +556,7 @@ function Inventory() {
                 title={detailProduct.productName}
                 description={`${monthTitle(month)} · quedan ${units(detailProduct.currentStock)}`}
               />
-              <div className="grid gap-5 px-4 pb-6">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                 <FormSection
                   title="La cuenta del mes"
                   footer={
@@ -640,7 +640,7 @@ function Inventory() {
                   : "Cuenta cuántas unidades hay de verdad; el ajuste se calcula solo."
               }
             />
-            <form onSubmit={handleMovementSubmit} className="grid gap-5 px-4 pb-6">
+            <form onSubmit={handleMovementSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
               <FormSection>
                 <FormRow label="Producto" htmlFor="inventoryProduct">
                   <FormSelect

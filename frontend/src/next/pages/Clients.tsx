@@ -1133,7 +1133,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                   <MembershipStatePill client={detailClient} />
                 </SheetHeader>
 
-                <div className="grid gap-5 px-4 pb-6">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       {
@@ -1340,7 +1340,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                   title={fullName(attendanceClient)}
                   description="Historial de asistencias. No cambia la vigencia del plan."
                 />
-                <div className="grid gap-5 px-4 pb-6">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                   <Button
                     type="button"
                     className="h-12 w-full rounded-2xl text-base"
@@ -1416,7 +1416,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
               title="Renovar membresía"
               description={renewalClient ? fullName(renewalClient) : undefined}
             />
-            <form onSubmit={handleRenewalSubmit} className="grid gap-5 px-4 pb-6">
+            <form onSubmit={handleRenewalSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
               {renewalClient && (
                 <FormSection title="Membresía actual">
                   <div className="flex min-h-12 items-center justify-between gap-3 px-4">
@@ -1605,7 +1605,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                     editingClient ? "Actualiza sus datos y su membresía." : "Regístralo para venderle una membresía."
                   }
                 />
-                <form onSubmit={handleClientSubmit} className="grid gap-5 px-4 pb-6">
+                <form onSubmit={handleClientSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                   <FormSection title="Datos">
                     <FormRow label="Nombres" htmlFor="firstName">
                       <input
@@ -1873,7 +1873,7 @@ function Clients({ module = "clients", searchQuery = "", pendingAction = null, o
                         : "Créalo para venderlo desde Nueva venta."
                     }
                   />
-                  <form onSubmit={handlePlanSubmit} className="grid gap-5 px-4 pb-6">
+                  <form onSubmit={handlePlanSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                     <FormSection title="Plan" footer="La duración define la fecha de fin al vender o renovar.">
                       <FormRow label="Nombre" htmlFor="planName">
                         <input

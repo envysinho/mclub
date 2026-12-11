@@ -345,7 +345,7 @@ function Products({ searchQuery = "", pendingAction = null, onActionHandled }: P
                 <SheetDescription>{detailProduct.description || "Sin descripción"}</SheetDescription>
               </SheetHeader>
 
-              <div className="grid gap-5 px-4 pb-6">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="rounded-2xl bg-card p-4 shadow-soft">
                     <p className="text-sm font-medium text-muted-foreground">Precio</p>
@@ -390,7 +390,7 @@ function Products({ searchQuery = "", pendingAction = null, onActionHandled }: P
                   : "Agrégalo para venderlo desde el Inicio."
               }
             />
-            <form onSubmit={handleSubmit} className="grid gap-5 px-4 pb-6">
+            <form onSubmit={handleSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
               <FormSection
                 title="Producto"
                 footer={

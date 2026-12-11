@@ -128,7 +128,7 @@ export function MovementRow({ movement, canDeleteMovements, canViewAudit, onDele
           >
             <p className="text-3xl font-bold tracking-tight tabular-nums">{formatCurrency(movement.amount)}</p>
           </SheetIntro>
-          <div className="grid gap-5 px-4 pb-6">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
             <FormSection
               footer={
                 canDeleteMovements && !canDelete

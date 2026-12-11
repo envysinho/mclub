@@ -253,7 +253,7 @@ function MembershipValidation() {
           {result && style && (
             <>
               <SheetIntro icon={style.icon} tintClass={style.tint} title={style.title} description={style.note} />
-              <div className="grid gap-5 px-4 pb-6">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
                 <FormSection title="Membresía">
                   <InfoRow label="Cliente">
                     <span className="font-medium text-foreground">{result.clientName}</span>
