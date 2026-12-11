@@ -415,6 +415,11 @@ export interface UpdateProductRequest {
   description: string | null;
 }
 
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface UpdateProfileRequest {
   name: string | null;
   phone: string | null;

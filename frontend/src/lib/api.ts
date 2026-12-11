@@ -32,6 +32,7 @@ import type {
   SupportConversationResponse,
   SupportMessageResponse,
   SupportUnreadResponse,
+  ChangePasswordRequest,
   UpdateClientMembershipRequest,
   UpdateClientRequest,
   UpdateMembershipPlanRequest,
@@ -331,6 +332,11 @@ export async function updateUser(id: number, data: Partial<UpdateUserRequest>, o
 /** The signed-in user's own name, phone and photo. */
 export async function updateProfile(data: Partial<UpdateProfileRequest>, onUnauthorized?: OnUnauthorized): Promise<UpdateUserResponse> {
   return apiFetch<UpdateUserResponse>("/api/users/me", { method: "PUT", body: JSON.stringify(data) }, onUnauthorized);
+}
+
+/** Changes the signed-in user's own password; the current one must be correct. */
+export async function changePassword(data: ChangePasswordRequest, onUnauthorized?: OnUnauthorized): Promise<void> {
+  return apiFetch<void>("/api/users/me/password", { method: "PUT", body: JSON.stringify(data) }, onUnauthorized);
 }
 
 export async function getProfileStats(onUnauthorized?: OnUnauthorized): Promise<ProfileStatsResponse> {

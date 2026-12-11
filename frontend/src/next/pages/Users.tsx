@@ -184,7 +184,12 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
   const canViewUserTokens = canImpersonate && isSudoRole(currentUser?.role);
   const canCreateUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canDeleteUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
-  const canEditUser = (user: UserResponse) => canManageAllUsers || currentUser?.id === user.id;
+  // An admin also manages the users below them (role USER): edit their data and remove them, nothing more.
+  const isAdminOverUser = (user: UserResponse) => currentUser?.role === "ADMIN" && user.role === "USER";
+  const canEditUser = (user: UserResponse) =>
+    canManageAllUsers || currentUser?.id === user.id || isAdminOverUser(user);
+  const canDeleteUser = (user: UserResponse) =>
+    currentUser?.id !== user.id && (canManageAllUsers || isAdminOverUser(user));
   // Only the owner's account (the support account) can enter as someone; the server enforces it too.
   const canImpersonateUser = (user: UserResponse) => canImpersonate && canManageAllUsers && currentUser?.id !== user.id && user.enabled;
 
@@ -613,7 +618,7 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
                   </FormSection>
                 )}
 
-                {canDeleteUsers && currentUser?.id !== detailUser.id && (
+                {canDeleteUsers && canDeleteUser(detailUser) && (
                   <div className="overflow-hidden rounded-2xl bg-card shadow-soft">
                     <button
                       type="button"

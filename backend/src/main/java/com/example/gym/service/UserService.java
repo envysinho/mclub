@@ -75,9 +75,14 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<UserResponse> findAll(User actor) {
-        List<User> users = actor.getRole() == Role.SUDO
-                ? userRepository.findAll()
-                : List.of(actor);
+        // SUDO sees everyone; an admin sees themselves and the users below them (role USER).
+        List<User> users = switch (actor.getRole()) {
+            case SUDO -> userRepository.findAll();
+            case ADMIN -> userRepository.findAll().stream()
+                    .filter(user -> user.getId().equals(actor.getId()) || user.getRole() == Role.USER)
+                    .toList();
+            default -> List.of(actor);
+        };
 
         // The support account always comes first, however many other users there are;
         // the rest keep their creation order.
@@ -183,6 +188,11 @@ public class UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
+        // An admin can only remove the users below them, never another admin, a sudo or themselves.
+        if (actor.getRole() == Role.ADMIN && user.getRole() != Role.USER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo puedes eliminar usuarios con rol USER");
+        }
+
         ensureCanDelete(user);
         userRepository.delete(user);
     }
@@ -232,6 +242,18 @@ public class UserService {
 
     private void ensureCanUpdate(User user, UpdateUserRequest request, User actor) {
         if (actor.getRole() == Role.SUDO) {
+            return;
+        }
+
+        // An admin may also edit the users below them (role USER): name, username and password,
+        // but not their role or whether they can sign in.
+        if (actor.getRole() == Role.ADMIN && !actor.getId().equals(user.getId()) && user.getRole() == Role.USER) {
+            if (request.role() != Role.USER) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes cambiar el rol de este usuario");
+            }
+            if (request.enabled() != null && request.enabled() != user.isEnabled()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes activar ni desactivar a este usuario");
+            }
             return;
         }
 

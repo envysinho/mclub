@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import {
   Camera,
   CheckCircle2,
   CheckIcon,
+  ChevronRight,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Moon,
@@ -12,14 +14,15 @@ import {
   Trash2,
   TrendingUp,
 } from "@/next/components/icons";
-import { fieldInputClass, FormRow, FormSection, groupRowClass, IosSwitch } from "@/next/components/ios-form";
+import { fieldInputClass, FormRow, FormSection, groupRowClass, IosSwitch, SheetIntro, SheetSubmit } from "@/next/components/ios-form";
 import { getInitials } from "@/next/components/sale/SaleFormParts";
 import { Button } from "@/next/components/ui/button";
+import { Sheet, SheetContent } from "@/next/components/ui/sheet";
 import { Skeleton } from "@/next/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { ACCENTS, getStoredAccent, setAccent } from "@/next/hooks/useAccent";
 import { isMotionOff, isTopNav, setMotionOff, setTopNav } from "@/next/hooks/useMotion";
-import { getProfileStats, updateProfile } from "@/lib/api";
+import { changePassword, getProfileStats, updateProfile } from "@/lib/api";
 import { formatCurrency } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { ProfileStatsResponse, UpdateProfileRequest } from "@/types/api";
@@ -116,6 +119,10 @@ function Profile({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: (
   const [accent, setAccentState] = useState(getStoredAccent);
   const [motionOff, setMotionOffState] = useState(isMotionOff);
   const [topNav, setTopNavState] = useState(isTopNav);
+  const [showPasswordSheet, setShowPasswordSheet] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ current: "", next: "", repeat: "" });
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const handleUnauthorized = useCallback(() => {
     logout();
@@ -171,6 +178,35 @@ function Profile({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: (
       setMessage({ error: true, text: err instanceof Error ? err.message : "No se pudo guardar" });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const closePasswordSheet = () => {
+    setShowPasswordSheet(false);
+    setPasswordForm({ current: "", next: "", repeat: "" });
+    setPasswordError(null);
+  };
+
+  const handlePasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (passwordForm.next.length < 6) {
+      setPasswordError("La nueva contraseña debe tener al menos 6 caracteres");
+      return;
+    }
+    if (passwordForm.next !== passwordForm.repeat) {
+      setPasswordError("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setIsChangingPassword(true);
+    setPasswordError(null);
+    try {
+      await changePassword({ currentPassword: passwordForm.current, newPassword: passwordForm.next }, handleUnauthorized);
+      closePasswordSheet();
+      setMessage({ error: false, text: "Contraseña actualizada ✓" });
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : "No se pudo cambiar la contraseña");
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -460,6 +496,74 @@ function Profile({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: (
           </div>
         </div>
       </section>
+
+      {/* Not while a sudo is acting as this person: it would change the real owner's password. */}
+      {!isImpersonating && (
+        <section aria-label="Seguridad" className="space-y-1.5">
+          <h3 className="px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">Seguridad</h3>
+          <div className="overflow-hidden rounded-2xl bg-card shadow-soft">
+            <button type="button" className={groupRowClass} onClick={() => setShowPasswordSheet(true)}>
+              <KeyRound className="size-5 text-muted-foreground" />
+              <span className="flex-1">Cambiar contraseña</span>
+              <ChevronRight className="size-4 text-muted-foreground/70" weight="bold" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      <Sheet open={showPasswordSheet} onOpenChange={(open) => !open && closePasswordSheet()}>
+        <SheetContent presentation="card">
+          <SheetIntro
+            icon={KeyRound}
+            tintClass="bg-primary/12 text-primary"
+            title="Cambiar contraseña"
+            description="Escribe la actual y elige una nueva."
+          />
+          <form onSubmit={handlePasswordSubmit} className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
+            <FormSection footer="Mínimo 6 caracteres.">
+              <FormRow label="Actual" htmlFor="currentPassword">
+                <input
+                  id="currentPassword"
+                  type="password"
+                  className={fieldInputClass}
+                  value={passwordForm.current}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, current: event.target.value })}
+                  autoComplete="current-password"
+                  placeholder="Tu contraseña"
+                  required
+                />
+              </FormRow>
+              <FormRow label="Nueva" htmlFor="newPassword">
+                <input
+                  id="newPassword"
+                  type="password"
+                  className={fieldInputClass}
+                  value={passwordForm.next}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, next: event.target.value })}
+                  autoComplete="new-password"
+                  placeholder="Nueva contraseña"
+                  required
+                />
+              </FormRow>
+              <FormRow label="Repetir" htmlFor="repeatPassword">
+                <input
+                  id="repeatPassword"
+                  type="password"
+                  className={fieldInputClass}
+                  value={passwordForm.repeat}
+                  onChange={(event) => setPasswordForm({ ...passwordForm, repeat: event.target.value })}
+                  autoComplete="new-password"
+                  placeholder="Otra vez"
+                  required
+                />
+              </FormRow>
+            </FormSection>
+            <SheetSubmit error={passwordError} disabled={isChangingPassword}>
+              {isChangingPassword ? "Guardando..." : "Cambiar contraseña"}
+            </SheetSubmit>
+          </form>
+        </SheetContent>
+      </Sheet>
 
       {!isImpersonating && (
         <div className="overflow-hidden rounded-2xl bg-card shadow-soft">

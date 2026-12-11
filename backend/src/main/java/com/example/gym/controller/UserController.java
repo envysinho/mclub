@@ -60,6 +60,15 @@ public class UserController {
         return new UpdateUserResponse(user, null);
     }
 
+    /** Anyone signed in can change their own password by giving the current one. */
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(
+            @Valid @RequestBody com.example.gym.dto.ChangePasswordRequest request,
+            Authentication authentication) {
+        profileService.changePassword(authenticatedUser(authentication), request);
+    }
+
     @GetMapping("/me/stats")
     public ProfileStatsResponse profileStats(Authentication authentication) {
         return profileService.stats(authenticatedUser(authentication));

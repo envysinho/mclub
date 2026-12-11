@@ -5,10 +5,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.gym.dto.ChangePasswordRequest;
 import com.example.gym.dto.ProfileStatsResponse;
 import com.example.gym.dto.UpdateProfileRequest;
 import com.example.gym.dto.UserResponse;
@@ -27,11 +29,14 @@ public class ProfileService {
     private final UserRepository userRepository;
     private final MovementRepository movementRepository;
     private final ClientAttendanceRepository attendanceRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public ProfileService(
             UserRepository userRepository,
             MovementRepository movementRepository,
-            ClientAttendanceRepository attendanceRepository) {
+            ClientAttendanceRepository attendanceRepository,
+            PasswordEncoder passwordEncoder) {
+        this.passwordEncoder = passwordEncoder;
         this.userRepository = userRepository;
         this.movementRepository = movementRepository;
         this.attendanceRepository = attendanceRepository;
@@ -59,6 +64,23 @@ public class ProfileService {
         user.setAvatar(avatar.isEmpty() ? null : avatar);
 
         return UserResponse.from(userRepository.save(user));
+    }
+
+    @Transactional
+    public void changePassword(User actor, ChangePasswordRequest request) {
+        User user = userRepository.findById(actor.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+
+        // 400, not 401: a 401 would make the app sign the person out for a simple typo.
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La contraseña actual no es correcta");
+        }
+        if (request.currentPassword().equals(request.newPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La nueva contraseña debe ser distinta a la actual");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
     }
 
     @Transactional(readOnly = true)
