@@ -75,11 +75,11 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<UserResponse> findAll(User actor) {
-        // SUDO sees everyone; an admin sees themselves and the users below them (role USER).
+        // SUDO sees everyone; an admin sees themselves and the users below them (USER and door kiosk).
         List<User> users = switch (actor.getRole()) {
             case SUDO -> userRepository.findAll();
             case ADMIN -> userRepository.findAll().stream()
-                    .filter(user -> user.getId().equals(actor.getId()) || user.getRole() == Role.USER)
+                    .filter(user -> user.getId().equals(actor.getId()) || isBelowAdmin(user))
                     .toList();
             default -> List.of(actor);
         };
@@ -189,8 +189,8 @@ public class UserService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
         // An admin can only remove the users below them, never another admin, a sudo or themselves.
-        if (actor.getRole() == Role.ADMIN && user.getRole() != Role.USER) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo puedes eliminar usuarios con rol USER");
+        if (actor.getRole() == Role.ADMIN && !isBelowAdmin(user)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo puedes eliminar usuarios de recepción o del kiosco");
         }
 
         ensureCanDelete(user);
@@ -245,10 +245,10 @@ public class UserService {
             return;
         }
 
-        // An admin may also edit the users below them (role USER): name, username and password,
-        // but not their role or whether they can sign in.
-        if (actor.getRole() == Role.ADMIN && !actor.getId().equals(user.getId()) && user.getRole() == Role.USER) {
-            if (request.role() != Role.USER) {
+        // An admin may also edit the users below them (USER and door kiosk): name, username and
+        // password, but not their role or whether they can sign in.
+        if (actor.getRole() == Role.ADMIN && !actor.getId().equals(user.getId()) && isBelowAdmin(user)) {
+            if (request.role() != user.getRole()) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes cambiar el rol de este usuario");
             }
             if (request.enabled() != null && request.enabled() != user.isEnabled()) {
@@ -268,6 +268,11 @@ public class UserService {
         if (request.enabled() != null && !request.enabled()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes desactivar tu propio usuario");
         }
+    }
+
+    /** The accounts an admin manages: reception (USER) and the door kiosk (ACCESS). */
+    private static boolean isBelowAdmin(User user) {
+        return user.getRole() == Role.USER || user.getRole() == Role.ACCESS;
     }
 
     private void ensureCanDelete(User user) {

@@ -184,8 +184,9 @@ function Users({ canSeePresence = false, canImpersonate = false }: { canSeePrese
   const canViewUserTokens = canImpersonate && isSudoRole(currentUser?.role);
   const canCreateUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
   const canDeleteUsers = currentUser?.role === "SUDO" || currentUser?.role === "ADMIN";
-  // An admin also manages the users below them (role USER): edit their data and remove them, nothing more.
-  const isAdminOverUser = (user: UserResponse) => currentUser?.role === "ADMIN" && user.role === "USER";
+  // An admin also manages the users below them (reception and the door kiosk): edit their data and remove them, nothing more.
+  const isAdminOverUser = (user: UserResponse) =>
+    currentUser?.role === "ADMIN" && (user.role === "USER" || user.role === "ACCESS");
   const canEditUser = (user: UserResponse) =>
     canManageAllUsers || currentUser?.id === user.id || isAdminOverUser(user);
   const canDeleteUser = (user: UserResponse) =>
