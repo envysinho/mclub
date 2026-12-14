@@ -153,8 +153,7 @@ function ProfileMenu({ userName, subtitle, avatar, sections, currentPage, onNavi
         </button>
 
         {sections.length > 0 && (
-          // On computers the Sidebar already lists every section.
-          <div className="border-t border-foreground/10 pt-1 lg:hidden top-nav:block">
+          <div className="border-t border-foreground/10 pt-1">
             {sections.map(({ id, icon: Icon, label }) => {
               const isCurrent = currentPage === id;
               return (

@@ -97,7 +97,3 @@ export const RefreshCw = adapt(Ph.ArrowsClockwise, "RefreshCw");
 export const RefreshCcw = adapt(Ph.ArrowCounterClockwise, "RefreshCcw");
 export const RotateCcw = adapt(Ph.ArrowCounterClockwise, "RotateCcw");
 export const SlidersHorizontal = adapt(Ph.SlidersHorizontal, "SlidersHorizontal");
-
-// Sidebar
-export const Barbell = adapt(Ph.Barbell, "Barbell");
-export const UserCircle = adapt(Ph.UserCircle, "UserCircle");

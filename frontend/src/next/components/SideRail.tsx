@@ -12,10 +12,6 @@ type SideRailProps = {
   onCreate: (action: CreateActionId) => void;
 };
 
-/**
- * Desktop "+" button (bottom right) and its menu. The floating rail of sections only shows on
- * tablets in landscape that chose "Barra superior" in Perfil; otherwise the Sidebar navigates.
- */
 function SideRail({ currentPage, onNavigate, onCreate }: SideRailProps) {
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
@@ -75,7 +71,7 @@ function SideRail({ currentPage, onNavigate, onCreate }: SideRailProps) {
       <nav
         ref={railRef}
         aria-label="Navegación principal"
-        className="glass fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+6rem)] z-30 hidden flex-col items-center gap-1 rounded-full p-1.5 top-nav:flex top-nav:top-6 top-nav:right-auto top-nav:bottom-auto top-nav:left-1/2 top-nav:-translate-x-1/2 top-nav:flex-row"
+        className="glass fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+6rem)] z-30 hidden flex-col items-center gap-1 rounded-full p-1.5 lg:flex top-nav:top-6 top-nav:right-auto top-nav:bottom-auto top-nav:left-1/2 top-nav:-translate-x-1/2 top-nav:flex-row"
       >
         <span ref={lensRef} aria-hidden="true" className="glass-lens pointer-events-none absolute top-0 left-0 rounded-full opacity-0" />
         {items.map(({ id, icon: Icon, label }) => {
@@ -115,7 +111,7 @@ function SideRail({ currentPage, onNavigate, onCreate }: SideRailProps) {
         />
       </button>
 
-      {/* "+" menu: grows up out of the button. */}
+      {/* "+" menu: grows to the left of the rail. */}
       <div
         aria-hidden={!createOpen}
         onClick={() => setCreateOpen(false)}
@@ -130,7 +126,7 @@ function SideRail({ currentPage, onNavigate, onCreate }: SideRailProps) {
         aria-label="Crear"
         aria-hidden={!createOpen}
         className={cn(
-          "glass fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] max-h-[calc(100vh-7.5rem)] overflow-y-auto overscroll-contain supports-[height:100svh]:max-h-[calc(100svh-7.5rem)] z-50 hidden w-72 origin-bottom-right rounded-3xl p-2 transition-[scale,opacity,translate] lg:block",
+          "glass fixed right-24 bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain supports-[height:100svh]:max-h-[calc(100svh-3rem)] z-50 hidden w-72 origin-bottom-right rounded-3xl p-2 transition-[scale,opacity,translate] lg:block",
           createOpen
             ? "translate-y-0 scale-100 opacity-100 duration-[420ms] ease-[cubic-bezier(0.34,1.3,0.5,1)]"
             : "pointer-events-none translate-y-3 scale-[0.4] opacity-0 duration-200 ease-in"
