@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import AppHeader from "@/next/components/AppHeader";
 import BottomNav from "@/next/components/BottomNav";
+import Sidebar from "@/next/components/Sidebar";
 import SideRail from "@/next/components/SideRail";
 import SupportSheet from "@/next/components/SupportSheet";
 import { showToast, ToastHost } from "@/next/components/Toast";
@@ -306,7 +307,8 @@ function AppContent() {
     <TooltipProvider>
       <ToastHost />
       <div className="flex min-h-svh flex-col bg-background">
-        <main className="flex min-w-0 flex-1 flex-col">
+        <Sidebar currentPage={currentPage} onNavigate={setCurrentPage} onCreate={handleCreate} />
+        <main className="flex min-w-0 flex-1 flex-col lg:pl-64 top-nav:pl-0">
           <AppHeader
             title={headerTitle}
             isDark={isDark}
